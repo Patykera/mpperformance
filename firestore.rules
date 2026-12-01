@@ -1,0 +1,109 @@
+rules_version = '2';
+// MP Performance — regras de acesso do Firestore.
+// Cole este conteúdo em: Firebase › Firestore Database › Regras › Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function uref() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasMe() { return signed() && exists(uref()); }
+    function me() { return get(uref()).data; }
+    function isMod() { return hasMe() && me().role == 'mod'; }
+    function isProf() { return hasMe() && me().role == 'prof'; }
+    function profOf(cat) { return isProf() && cat in me().cats; }
+    function linked(ath) { return hasMe() && (me().role == 'atleta' || me().role == 'pai') && ath in me().athletes; }
+    function athCat(ath) { return get(/databases/$(database)/documents/athletes/$(ath)).data.catId; }
+    function setupRef() { return /databases/$(database)/documents/meta/setup; }
+
+    // Configuração inicial: só a primeira conta vira moderador.
+    match /meta/setup {
+      allow get: if true;
+      allow create: if signed() && !exists(setupRef())
+        && request.resource.data.by == request.auth.uid
+        && getAfter(uref()).data.role == 'mod';
+    }
+
+    match /users/{uid} {
+      allow get: if isMod() || (signed() && request.auth.uid == uid);
+      allow list: if isMod();
+      allow create: if signed() && request.auth.uid == uid && (
+        (request.resource.data.role == 'mod' && !exists(setupRef())
+          && getAfter(setupRef()).data.by == uid)
+        || inviteOk(request.resource.data, uid));
+      allow update, delete: if isMod();
+    }
+    function inviteOk(d, uid) {
+      let ir = /databases/$(database)/documents/invites/$(d.invite);
+      let inv = get(ir).data;
+      return inv.used == false && d.role == inv.role && d.role != 'mod'
+        && d.cats == inv.cats && d.athletes == inv.athletes
+        && getAfter(ir).data.usedBy == uid;
+    }
+
+    match /invites/{code} {
+      allow get: if signed();
+      allow list, create, delete: if isMod();
+      allow update: if isMod() || (signed() && resource.data.used == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+        && request.resource.data.used == true && request.resource.data.usedBy == request.auth.uid
+        && getAfter(uref()).data.invite == code);
+    }
+
+    match /cats/{id} {
+      allow read: if hasMe();
+      allow write: if isMod();
+    }
+
+    match /athletes/{id} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(id);
+      allow write: if isMod();
+    }
+
+    match /evals/{id} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
+      allow create: if isMod() || profOf(request.resource.data.catId);
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow delete: if isMod() || profOf(resource.data.catId);
+    }
+
+    match /sessions/{id} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats);
+      allow create: if isMod() || profOf(request.resource.data.catId);
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow delete: if isMod() || profOf(resource.data.catId);
+    }
+
+    // Fase 2: resumo por atleta (presença, carga, evolução vs média da turma) para atletas e pais.
+    match /portal/{ath} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(ath);
+      allow create, update: if isMod() || profOf(request.resource.data.catId);
+      allow delete: if isMod();
+    }
+
+    // Fase 2: ficha de saúde (pais preenchem; professor da categoria lê).
+    match /health/{ath} {
+      allow read: if isMod() || profOf(athCat(ath)) || linked(ath);
+      allow write: if isMod() || (linked(ath) && me().role == 'pai');
+    }
+
+    // Fase 2: bem-estar pré-treino e registro de dor/lesão.
+    match /wellness/{id} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
+      allow create: if isMod() || linked(request.resource.data.athleteId) || profOf(request.resource.data.catId);
+      allow update: if isMod() || (linked(resource.data.athleteId) && linked(request.resource.data.athleteId));
+      allow delete: if isMod();
+    }
+    match /injuries/{id} {
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
+      allow create: if isMod() || profOf(request.resource.data.catId) || linked(request.resource.data.athleteId);
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow delete: if isMod();
+    }
+
+    // Fase 2: avisos para a categoria.
+    match /notices/{id} {
+      allow read: if isMod() || (hasMe() && resource.data.catId in me().cats);
+      allow create: if isMod() || profOf(request.resource.data.catId);
+      allow update, delete: if isMod() || profOf(resource.data.catId);
+    }
+  }
+}

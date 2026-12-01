@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#4fb3e8">
+<title>MP Performance</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MP Performance">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE: ferramenta de trabalho do preparador e da comissão, direta, para usar no celular à beira do campo
+   IDEA: a prancheta da comissão técnica: chamada, PSE e testes da turma em uma folha
+   PICTURE: a própria tabela da turma e o painel com alertas de carga
+   COLOUR and TYPE: céu #4fb3e8 no topo, tinta #10223a, laranja #ff7a1a só no que importa; Outfit + Inter
+   LAYOUT: faixa de topo, abas fixas, cartões em coluna, tabelas com 1ª coluna fixa e rolagem lateral */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fa,#0b1726);--card:light-dark(#fff,#12223a);--ink:light-dark(#10223a,#e8eef6);--mut:light-dark(#5a6b80,#9fb0c6);--line:light-dark(#dde5ee,#24364f);--sky:#4fb3e8;--skyd:light-dark(#2b8fc7,#4fb3e8);--acc:#ff7a1a;--g:light-dark(#e3f5e8,#143a24);--gi:light-dark(#17643a,#8fe0ae);--r:light-dark(#fde6e4,#4a1d1b);--ri:light-dark(#a3261c,#ffaaa2);--y:light-dark(#fff4d6,#3d3214);--yi:light-dark(#7a5a00,#f3d27a);--field:light-dark(#fff,#0e1c30)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:21px;margin-bottom:12px}h3{font-size:17px;margin:14px 0 8px}
+.hd{background:var(--sky);color:#10223a;padding:14px max(4vw,14px);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+.brand{display:flex;gap:12px;align-items:center}.brand svg{width:42px;height:42px;flex:none}
+.brand b{font:700 24px/1 Outfit,sans-serif;display:block}.brand span{font-size:13px;opacity:.85}
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;font-weight:600}
+.who select{min-width:150px;background:#fff;color:#10223a;border:0}
+.who button{background:#10223a;color:#fff;border:0;min-height:40px;padding:8px 12px;font-size:14px}
+.role{background:#10223a;color:#fff;border-radius:999px;padding:4px 10px;font-size:12px}
+.tabs{display:flex;gap:6px;padding:10px max(4vw,14px);background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;z-index:5}
+.tabs button{flex:none;border:0;background:transparent;color:var(--mut);font:600 15px Outfit,sans-serif;padding:10px 16px;border-radius:999px;min-height:44px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+main{max-width:1100px;margin:0 auto;padding:16px max(4vw,12px) 80px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+label{display:grid;gap:4px;font-size:14px;font-weight:500;color:var(--mut)}
+input,select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--sky);outline-offset:1px}
+button,.btn{font:600 15px Inter,sans-serif;border-radius:10px;min-height:44px;padding:10px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}.pri:disabled{opacity:.45}
+.danger{color:var(--ri)}.armed{background:var(--r);color:var(--ri)}.sm{min-height:36px;padding:6px 10px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.full{grid-column:1/-1}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted,.hint{color:var(--mut);font-size:14px;margin:6px 0 0}
+.empty{text-align:center;padding:24px 10px;color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;margin:8px 0 4px}
+.chip{background:var(--bg);border-radius:10px;padding:10px 12px}.chip span{display:block;font-size:12px;color:var(--mut)}.chip b{font:600 21px Outfit,sans-serif}
+.chip.warn{background:var(--r)}.chip.warn b{color:var(--ri)}
+.tbl{overflow:auto;max-height:72vh;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:15px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;background:var(--card)}
+th{position:sticky;top:0;z-index:2;font-size:13px;color:var(--mut);font-weight:600;background:var(--bg)}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;z-index:1;white-space:normal;min-width:150px;max-width:210px}
+th:first-child{z-index:3}
+td input{min-height:40px;padding:6px 8px;text-align:right;width:76px}
+td input.w{width:110px;text-align:left}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:40px;padding:6px 11px;font-size:14px;background:var(--card)}
+.seg button.on[data-v=P]{background:var(--g);color:var(--gi)}.seg button.on[data-v=F]{background:var(--r);color:var(--ri)}.seg button.on[data-v=J]{background:var(--y);color:var(--yi)}
+.v{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px}
+.v.g{background:var(--g);color:var(--gi)}.v.r{background:var(--r);color:var(--ri)}.v.m{background:var(--y);color:var(--yi)}.v.n{color:var(--mut)}
+.pills{display:flex;flex-wrap:wrap;gap:6px}.pills label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--ink);font-size:14px;cursor:pointer}
+.pills input{width:auto;min-height:0}
+.bars{display:grid;gap:6px;margin-top:8px}.bar{display:grid;grid-template-columns:62px minmax(0,1fr) 92px;gap:8px;align-items:center;font-size:14px}
+.bar i{display:block;height:14px;background:var(--sky);border-radius:4px}.bar em{font-style:normal;text-align:right;color:var(--mut);white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.row b{font:600 16px Outfit,sans-serif}.row span{font-size:14px;color:var(--mut)}
+.code{font:700 22px/1 ui-monospace,Menlo,monospace;letter-spacing:2px;background:var(--y);color:var(--yi);padding:8px 12px;border-radius:10px}
+.auth{max-width:440px;margin:6vh auto;padding:0 14px}
+.note{max-width:1100px;margin:12px auto 0;padding:10px 14px;border-radius:10px;background:var(--y);color:var(--yi);font-size:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-size:15px;z-index:30;max-width:90vw}
+.dirty{background:var(--y)!important}
+@media(prefers-reduced-motion:no-preference){.card{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<header class="hd">
+  <div class="brand">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="12" fill="#10223a"/><path d="M10 34h7l4-12 6 18 4-10h7" fill="none" stroke="#4fb3e8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38" cy="14" r="4" fill="#ff7a1a"/></svg>
+    <div><b>MP Performance</b><span>Avaliação, carga e desempenho</span></div>
+  </div>
+  <div class="who" id="who"></div>
+</header>
+<nav class="tabs" id="tabs" hidden></nav>
+<div id="note" class="note" hidden></div>
+<main id="view"><section class="card empty">Carregando…</section></main>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
