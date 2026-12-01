@@ -141,7 +141,7 @@ async function doInvite(d) {
 }
 function errMsg(e) {
   const c = e && e.code || '';
-  return ({ 'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.', 'auth/email-already-in-use': 'Este e-mail já tem conta. Use "Entrar".', 'auth/weak-password': 'Senha fraca: use pelo menos 6 caracteres.', 'auth/invalid-email': 'E-mail inválido.', 'invite/invalid': 'Código de convite inválido ou já usado.', 'permission-denied': 'Sem permissão para esta ação.', 'auth/network-request-failed': 'Sem internet.' })[c] || 'Não foi possível concluir (' + (c || 'erro') + ').';
+  return ({ 'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.', 'auth/email-already-in-use': 'Este e-mail já tem conta. Use "Entrar".', 'auth/weak-password': 'Senha fraca: use pelo menos 6 caracteres.', 'auth/invalid-email': 'E-mail inválido.', 'invite/invalid': 'Código de convite inválido ou já usado.', 'permission-denied': 'Sem permissão para esta ação.', 'auth/network-request-failed': 'Sem internet.', 'auth/operation-not-allowed': 'Login por e-mail desativado no Firebase. Ative em Authentication › Método de login › E-mail/senha.', 'auth/unauthorized-domain': 'Domínio não liberado no Firebase. Adicione patykera.github.io em Authentication › Configurações › Domínios autorizados.' })[c] || 'Não foi possível concluir (' + (c || 'erro') + ').';
 }
 
 /* ================= estrutura ================= */
