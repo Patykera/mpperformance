@@ -17,22 +17,27 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const ageAt = (b, d) => b && d ? (dt(d) - dt(b)) / (365.25 * 864e5) : null;
 const daysAgo = s => Math.round((dt(today()) - dt(s)) / 864e5);
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR');
+const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 3000); };
+const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 3200); };
 const note = m => { const n = $('#note'); n.textContent = m || ''; n.hidden = !m; };
 const ROLE = { mod: 'Moderador', prof: 'Professor', atleta: 'Atleta', pai: 'Pais', inativo: 'Inativo' };
+const PCAT = '_personal';
+function download(name, data, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 /* ================= testes e cálculos ================= */
 const T = [
   { g: 'Antropometria', items: [{ k: 'peso', l: 'Massa corporal', u: 'kg', b: 0, d: 1 }, { k: 'est', l: 'Estatura', u: 'cm', b: 0, d: 1 }, { k: 'sent', l: 'Altura sentado', u: 'cm', b: 0, d: 1 }] },
-  { g: 'Saltos', items: [{ k: 'cmj', l: 'CMJ', u: 'cm', b: 1, d: 1 }, { k: 'sj', l: 'SJ', u: 'cm', b: 1, d: 1 }, { k: 'cmjd', l: 'CMJ unip. D', u: 'cm', b: 1, d: 1 }, { k: 'cmje', l: 'CMJ unip. E', u: 'cm', b: 1, d: 1 }, { k: 'sh', l: 'Salto horizontal', u: 'cm', b: 1, d: 0 }] },
-  { g: 'Velocidade e agilidade', items: [{ k: 's10', l: 'Sprint 10 m', u: 's', b: -1, d: 2 }, { k: 's20', l: 'Sprint 20 m', u: 's', b: -1, d: 2 }, { k: 'quad', l: 'Agilidade quadrado', u: 's', b: -1, d: 2 }] },
-  { g: 'Mobilidade e flexibilidade', items: [{ k: 'wells', l: 'Wells', u: 'cm', b: 1, d: 0 }, { k: 'dfd', l: 'Dorsiflexão D', u: '°', b: 1, d: 0 }, { k: 'dfe', l: 'Dorsiflexão E', u: '°', b: 1, d: 0 }] },
+  { g: 'Saltos', items: [{ k: 'cmj', l: 'CMJ', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'sj', l: 'SJ', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'cmjd', l: 'CMJ unip. D', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'cmje', l: 'CMJ unip. E', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'sh', l: 'Salto horizontal', u: 'cm', b: 1, d: 0 }] },
+  { g: 'Velocidade e agilidade', items: [{ k: 's10', l: 'Sprint 10 m', u: 's', b: -1, d: 2, tool: 'time' }, { k: 's20', l: 'Sprint 20 m', u: 's', b: -1, d: 2, tool: 'time' }, { k: 'quad', l: 'Agilidade quadrado', u: 's', b: -1, d: 2, tool: 'time' }] },
+  { g: 'Mobilidade e flexibilidade', items: [{ k: 'wells', l: 'Wells', u: 'cm', b: 1, d: 0 }, { k: 'dfd', l: 'Dorsiflexão D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'dfe', l: 'Dorsiflexão E', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'rid', l: 'Rot. interna quadril D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'rie', l: 'Rot. interna quadril E', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'red', l: 'Rot. externa quadril D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'ree', l: 'Rot. externa quadril E', u: '°', b: 1, d: 0, tool: 'angle' }] },
   { g: 'Resistência', items: [{ k: 'leger', l: 'Leger estágio', u: 'est.', b: 1, d: 0 }, { k: 'vo2', l: 'VO2máx', u: 'ml/kg/min', b: 1, d: 1 }] },
   { g: 'Força', items: [{ k: 'prd', l: 'Preensão D', u: 'kg', b: 1, d: 1 }, { k: 'pre', l: 'Preensão E', u: 'kg', b: 1, d: 1 }] }
 ];
+const DER = [{ k: 'imc', l: 'IMC', u: 'kg/m²', b: 0, d: 1 }, { k: 'mo', l: 'Distância do PVC', u: 'anos', b: 0, d: 1 }, { k: 'apvc', l: 'Idade no PVC', u: 'anos', b: 0, d: 1 }, { k: 'ascmj', l: 'Assimetria CMJ unipodal', u: '%', b: -1, d: 1 }, { k: 'asdf', l: 'Assimetria dorsiflexão', u: '%', b: -1, d: 1 }, { k: 'aspr', l: 'Assimetria preensão', u: '%', b: -1, d: 1 }];
 const ALL = T.flatMap(g => g.items), BYK = Object.fromEntries(ALL.map(t => [t.k, t]));
 const PRESETS = { 'Bateria Safor': ['peso', 'est', 'sent', 'wells', 'sh', 'quad', 'vo2'], 'Antropometria': ['peso', 'est', 'sent'], 'Saltos e velocidade': ['cmj', 'cmjd', 'cmje', 's10', 's20'], 'Resistência': ['leger', 'vo2'] };
+const PSE = ['0 · Repouso', '1 · Muito, muito fácil', '2 · Fácil', '3 · Moderado', '4 · Um pouco difícil', '5 · Difícil', '6', '7 · Muito difícil', '8', '9', '10 · Máximo'];
 
 function derive(a, ev) {
   const v = ev.v || {}, r = {}, A = ageAt(a && a.birth, ev.date); r.age = A;
@@ -43,12 +48,42 @@ function derive(a, ev) {
       : -9.236 + 0.0002708 * LL * SH - 0.001663 * A * LL + 0.007216 * A * SH + 0.02292 * (W / H * 100);
     r.apvc = A - r.mo; const m = a.sex === 'F' ? 12 : 14; r.mat = r.apvc < m - 1 ? 'Precoce' : r.apvc > m + 1 ? 'Atrasado' : 'Normal';
   }
+  const as = (x, y) => x && y ? Math.abs(x - y) / Math.max(x, y) * 100 : null;
+  r.ascmj = as(v.cmjd, v.cmje); r.asdf = as(v.dfd, v.dfe); r.aspr = as(v.prd, v.pre);
   return r;
 }
 const legerVO2 = (stage, age) => { if (stage == null || age == null) return null; const A = Math.min(18, Math.max(6, Math.floor(age))), V = 8 + 0.5 * stage; return 31.025 + 3.238 * V - 3.248 * A + 0.1536 * A * V; };
+function verdict(t, a, b, m) {
+  if (a == null || b == null) return null; const diff = b - a, pct = t.u === '%' ? diff : (a ? diff / Math.abs(a) * 100 : null);
+  if (t.b === 0 || pct == null) return { diff, pct, txt: '—', c: 'n' };
+  if (Math.abs(pct) < m) return { diff, pct, txt: 'Manteve', c: 'm' };
+  const good = (diff > 0) === (t.b > 0); return { diff, pct, txt: good ? 'Melhorou' : 'Piorou', c: good ? 'g' : 'r' };
+}
+const varTxt = (t, ver) => !ver || ver.pct == null ? '–' : t.u === '%' ? sg(ver.diff) + fmt(Math.abs(ver.diff), 1) + ' pp' : `${sg(ver.diff)}${fmt(Math.abs(ver.diff), t.d)} ${t.u} (${sg(ver.pct)}${fmt(Math.abs(ver.pct), 1)}%)`;
+
+/* ================= retorno de lesão (critérios) ================= */
+const PROT = {
+  ankle: {
+    name: 'Entorse lateral de tornozelo', ref: 'Critérios por fase, inspirados no modelo PAASS (Smith et al., BJSM 2021). Libere por critério, não por tempo.',
+    phases: [
+      { n: '1. Dor e edema', c: [{ k: 'dor', l: 'Dor em repouso e na marcha ≤ 2/10', t: 'num', max: 2 }, { k: 'edema', l: 'Edema controlado (perímetro em 8 até 1 cm do lado sadio)', t: 'chk' }, { k: 'marcha', l: 'Marcha normal, sem mancar', t: 'chk' }] },
+      { n: '2. Mobilidade e força', c: [{ k: 'df', l: 'Dorsiflexão no afundo: lesionado ÷ sadio ≥ 90%', t: 'lsi', min: 90 }, { k: 'elev', l: 'Elevação de calcanhar unipodal (reps): lesionado ÷ sadio ≥ 90%', t: 'lsi', min: 90 }, { k: 'eq', l: 'Equilíbrio unipodal 30 s, olhos abertos, sem apoio', t: 'chk' }] },
+      { n: '3. Controle e saltos', c: [{ k: 'ybal', l: 'Y-Balance anterior: diferença ≤ 4 cm entre os lados', t: 'chk' }, { k: 'hop', l: 'Salto unipodal à distância: lesionado ÷ sadio ≥ 90%', t: 'lsi', min: 90 }, { k: 'side', l: 'Side hop 30 s: lesionado ÷ sadio ≥ 90%', t: 'lsi', min: 90 }] },
+      { n: '4. Corrida e mudança de direção', c: [{ k: 'corr', l: 'Corrida e sprint em linha reta sem dor', t: 'chk' }, { k: 'cod', l: 'Mudança de direção (5-0-5 ou T-test) sem dor, tempo ≥ 95% do normal', t: 'chk' }, { k: 'dor24', l: 'Sem piora de dor ou edema 24 h após a sessão', t: 'chk' }] },
+      { n: '5. Retorno ao jogo', c: [{ k: 'bola', l: 'Treino completo com bola e contato, sem dor', t: 'chk' }, { k: 'conf', l: 'Confiança do atleta (0–10) ≥ 8', t: 'num', min: 8 }, { k: 'pronto', l: 'Atleta se sente pronto, sem medo de nova lesão', t: 'chk' }] }
+    ]
+  }
+};
+function critOk(c, x) {
+  if (!x) return false;
+  if (c.t === 'chk') return !!x.ok;
+  if (c.t === 'num') { const v = num(x.v); if (v == null) return false; return c.max != null ? v <= c.max : v >= c.min; }
+  if (c.t === 'lsi') { const a = num(x.a), b = num(x.b); return a != null && b ? a / b * 100 >= c.min : false; }
+  return false;
+}
 
 /* ================= Firebase ================= */
-const S = { cats: {}, ath: {}, evals: {}, ses: {}, users: {}, invites: {}, me: null, user: null, unsub: [], tab: ls.get('mp-tab') || 'inicio', cat: ls.get('mp-cat'), dirty: false, dr: null, tdr: null, detail: null, imp: null, signingUp: false };
+const S = { cats: {}, ath: {}, evals: {}, ses: {}, users: {}, invites: {}, ps: {}, rehab: {}, notices: {}, well: {}, inj: {}, config: {}, me: null, user: null, unsub: [], tab: ls.get('mp-tab') || 'inicio', cat: ls.get('mp-cat'), dirty: false, dr: null, tdr: null, detail: null, imp: null, signingUp: false, margin: 3, pAth: ls.get('mp-path'), pSub: 'avaliar', pe: null, cmp: {} };
 const view = $('#view');
 const configured = firebaseConfig && firebaseConfig.apiKey && firebaseConfig.apiKey !== 'COLE_AQUI';
 let auth = null, db = null;
@@ -58,26 +93,21 @@ if (configured) {
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
   catch (e) { db = initializeFirestore(app, {}); }
 }
-
 function apply(map) { return s => s.docChanges().forEach(ch => { if (ch.type === 'removed') delete map[ch.doc.id]; else map[ch.doc.id] = { id: ch.doc.id, ...ch.doc.data() }; }); }
 function sub(q, fn) { S.unsub.push(onSnapshot(q, s => { fn(s); queue(); }, e => { console.error(e); note('Não foi possível carregar parte dos dados (' + (e.code || 'erro') + ').'); })); }
-function stopSubs() { S.unsub.forEach(u => u()); S.unsub = []; S.cats = {}; S.ath = {}; S.evals = {}; S.ses = {}; S.users = {}; S.invites = {}; }
+function stopSubs() { S.unsub.forEach(u => u()); S.unsub = [];['cats', 'ath', 'evals', 'ses', 'users', 'invites', 'ps', 'rehab', 'notices', 'well', 'inj'].forEach(k => S[k] = {}); S.config = {}; }
+function subConfig() { S.unsub.push(onSnapshot(doc(db, 'meta', 'config'), s => { S.config = s.exists() ? s.data() : {}; queue(); }, () => {})); }
 function startSubs() {
   stopSubs(); const me = S.me;
-  sub(collection(db, 'cats'), apply(S.cats));
+  sub(collection(db, 'cats'), apply(S.cats)); subConfig();
   if (me.role === 'mod') {
-    sub(collection(db, 'athletes'), apply(S.ath)); sub(collection(db, 'evals'), apply(S.evals)); sub(collection(db, 'sessions'), apply(S.ses));
-    sub(collection(db, 'users'), apply(S.users)); sub(collection(db, 'invites'), apply(S.invites));
+    [['athletes', 'ath'], ['evals', 'evals'], ['sessions', 'ses'], ['users', 'users'], ['invites', 'invites'], ['psessions', 'ps'], ['rehab', 'rehab'], ['notices', 'notices'], ['wellness', 'well'], ['injuries', 'inj']].forEach(([c, k]) => sub(collection(db, c), apply(S[k])));
   } else if (me.role === 'prof') {
-    (me.cats || []).forEach(c => {
-      sub(query(collection(db, 'athletes'), where('catId', '==', c)), apply(S.ath));
-      sub(query(collection(db, 'evals'), where('catId', '==', c)), apply(S.evals));
-      sub(query(collection(db, 'sessions'), where('catId', '==', c)), apply(S.ses));
-    });
+    (me.cats || []).forEach(c => [['athletes', 'ath'], ['evals', 'evals'], ['sessions', 'ses'], ['notices', 'notices'], ['wellness', 'well'], ['injuries', 'inj']].forEach(([col, k]) => sub(query(collection(db, col), where('catId', '==', c)), apply(S[k]))));
   }
 }
 let qd = 0;
-function queue() { if (qd) return; qd = requestAnimationFrame(() => { qd = 0; if (S.dirty && (S.tab === 'chamada' || S.tab === 'testes')) { note('Há dados novos de outra pessoa. Salve o que está editando para ver.'); return; } render(); }); }
+function queue() { if (qd) return; qd = requestAnimationFrame(() => { qd = 0; if (S.dirty && ['chamada', 'testes', 'personal'].includes(S.tab)) { note('Há dados novos. Salve o que está editando para ver.'); return; } if (!$('#mod').hidden) return; render(); }); }
 
 /* ================= autenticação ================= */
 async function boot() {
@@ -95,7 +125,7 @@ async function loadMe() {
     if (!s.exists()) { view.innerHTML = `<section class="card auth"><h2>Conta sem perfil</h2><p>Esta conta ainda não tem acesso liberado. Fale com o Marcio.</p><button data-act="logout">Sair</button></section>`; return; }
     S.me = { id: s.id, ...s.data() };
     if (S.me.role === 'inativo') { view.innerHTML = `<section class="card auth"><h2>Acesso desativado</h2><p>Fale com o Marcio para liberar de novo.</p><button data-act="logout">Sair</button></section>`; return; }
-    if (S.me.role === 'atleta' || S.me.role === 'pai') { shell(); return portalView(); }
+    if (S.me.role === 'atleta' || S.me.role === 'pai') { stopSubs(); subConfig(); shell(); return portalView(); }
     startSubs(); shell(); render();
   } catch (e) { console.error(e); view.innerHTML = `<section class="card auth"><h2>Sem conexão</h2><p>Não consegui carregar seu perfil. Verifique a internet e recarregue.</p></section>`; }
 }
@@ -152,11 +182,11 @@ const myCats = () => {
 function shell() {
   const me = S.me, cats = myCats();
   if (!cats.find(c => c.id === S.cat)) S.cat = cats[0] ? cats[0].id : null;
-  const staff = me.role === 'mod' || me.role === 'prof';
-  $('#who').innerHTML = `${staff && cats.length ? `<select id="selCat" aria-label="Categoria">${cats.map(c => `<option value="${esc(c.id)}"${c.id === S.cat ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}<span class="role">${ROLE[me.role]} · ${esc((me.name || '').split(' ')[0])}</span><button data-act="logout">Sair</button>`;
-  const tabs = staff ? [['inicio', 'Painel'], ['chamada', 'Chamada e PSE'], ['testes', 'Testes'], ['atletas', 'Atletas']].concat(me.role === 'mod' ? [['admin', 'Administração']] : []) : [];
+  const staff = me.role === 'mod' || me.role === 'prof', showCat = staff && cats.length && !['personal', 'admin'].includes(S.tab);
+  $('#who').innerHTML = `${showCat ? `<select id="selCat" aria-label="Categoria">${cats.map(c => `<option value="${esc(c.id)}"${c.id === S.cat ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}<span class="role">${ROLE[me.role]} · ${esc((me.name || '').split(' ')[0])}</span><button data-act="logout">Sair</button>`;
+  const tabs = staff ? [['inicio', 'Painel'], ['chamada', 'Chamada e PSE'], ['testes', 'Testes'], ['atletas', 'Atletas']].concat(me.role === 'mod' ? [['personal', 'Personal'], ['admin', 'Administração']] : []) : [];
   const tb = $('#tabs'); tb.hidden = !tabs.length;
-  if (!tabs.find(t => t[0] === S.tab)) S.tab = 'inicio';
+  if (staff && !tabs.find(t => t[0] === S.tab)) S.tab = 'inicio';
   tb.innerHTML = tabs.map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${k === S.tab ? 'on' : ''}">${l}</button>`).join('');
 }
 function render() {
@@ -164,6 +194,7 @@ function render() {
   shell();
   if (S.me.role === 'atleta' || S.me.role === 'pai') return portalView();
   if (S.tab === 'admin' && S.me.role === 'mod') return rAdmin();
+  if (S.tab === 'personal' && S.me.role === 'mod') return rPersonal();
   if (!S.cat) { view.innerHTML = `<section class="card empty"><h2>Nenhuma categoria</h2><p>${S.me.role === 'mod' ? 'Crie a primeira categoria ou importe a planilha da Safor em Administração.' : 'O Marcio ainda não liberou nenhuma categoria para você.'}</p>${S.me.role === 'mod' ? '<button class="pri" data-act="tab" data-t="admin">Ir para Administração</button>' : ''}</section>`; return; }
   ({ inicio: rPainel, chamada: rChamada, testes: rTestes, atletas: rAtletas })[S.tab]();
 }
@@ -172,23 +203,40 @@ const catSes = c => Object.values(S.ses).filter(s => s.catId === c).sort((a, b) 
 const athEvals = id => Object.values(S.evals).filter(e => e.athleteId === id).sort((a, b) => a.date.localeCompare(b.date));
 
 /* ================= métricas ================= */
-function metrics(a, sessions) {
+function loadsOf(a) {
+  const out = [];
+  Object.values(S.ses).forEach(s => { const r = s.rows && s.rows[a.id]; if (r) out.push({ date: s.date, p: r.p, pse: r.pse, min: r.min || s.min, src: 'Safor', type: s.type }); });
+  Object.values(S.ps).forEach(s => { if (s.athleteId === a.id) out.push({ date: s.date, p: 'P', pse: s.pse, min: s.min, src: 'Personal', type: s.type, id: s.id }); });
+  return out.sort((x, y) => x.date.localeCompare(y.date));
+}
+function metrics(a) {
   let P = 0, F = 0, J = 0, acute = 0, chronic = 0, lastPse = null, streak = 0;
-  sessions.forEach(s => {
-    const r = s.rows && s.rows[a.id]; if (!r) return; const ago = daysAgo(s.date);
-    if (ago >= 0 && ago < 28) { if (r.p === 'P') P++; else if (r.p === 'F') F++; else if (r.p === 'J') J++; }
-    if (r.p === 'P' && r.pse != null) { const L = r.pse * (r.min || s.min || 0); if (ago >= 0 && ago < 7) acute += L; if (ago >= 0 && ago < 28) chronic += L; lastPse = r.pse; }
-    if (r.p === 'F') streak++; else if (r.p === 'P') streak = 0;
+  loadsOf(a).forEach(r => {
+    const ago = daysAgo(r.date);
+    if (r.src === 'Safor' && ago >= 0 && ago < 28) { if (r.p === 'P') P++; else if (r.p === 'F') F++; else if (r.p === 'J') J++; }
+    if (r.p === 'P' && r.pse != null) { const L = r.pse * (r.min || 0); if (ago >= 0 && ago < 7) acute += L; if (ago >= 0 && ago < 28) chronic += L; lastPse = r.pse; }
+    if (r.src === 'Safor') { if (r.p === 'F') streak++; else if (r.p === 'P') streak = 0; }
   });
   chronic /= 4;
   const ev = athEvals(a.id), last = ev[ev.length - 1], d = last ? derive(a, last) : {};
   return { freq: P + F ? P / (P + F) * 100 : null, P, F, J, acute, chronic, acwr: chronic > 0 ? acute / chronic : null, lastPse, streak, last, d };
 }
+function weeksOf(rows, n = 8) {
+  const weeks = []; const mon = dt(today()); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  for (let i = 0; i < n; i++) {
+    const ms = iso(mon), days = [0, 0, 0, 0, 0, 0, 0];
+    rows.forEach(r => { const d = dt(r.date), diff = Math.round((d - mon) / 864e5); if (diff >= 0 && diff < 7 && r.p === 'P' && r.pse != null) days[diff] += r.pse * (r.min || 0); });
+    const sum = days.reduce((x, y) => x + y, 0), mean = sum / 7, sd = Math.sqrt(days.reduce((x, y) => x + (y - mean) ** 2, 0) / 7), mono = sd > 0 ? mean / sd : null;
+    weeks.push({ ms, sum, mono, strain: mono != null ? sum * mono : null }); mon.setDate(mon.getDate() - 7);
+  }
+  return weeks;
+}
+const barsHTML = (weeks, val, lab) => { const mx = Math.max(1, ...weeks.map(val)); return `<div class="bars">${weeks.map(w => `<div class="bar"><span>${fdate(w.ms).slice(0, 5)}</span><i style="width:${(val(w) / mx * 100).toFixed(1)}%;${val(w) ? '' : 'background:var(--line);width:2px'}"></i><em>${lab(w)}</em></div>`).join('')}</div>`; };
 
 /* ================= painel ================= */
 function rPainel() {
   const cat = S.cats[S.cat], ath = catAth(S.cat), ses = catSes(S.cat);
-  const M = ath.map(a => ({ a, m: metrics(a, ses) }));
+  const M = ath.map(a => ({ a, m: metrics(a) }));
   const s28 = ses.filter(s => daysAgo(s.date) >= 0 && daysAgo(s.date) < 28);
   const fr = M.map(x => x.m.freq).filter(x => x != null), avgFreq = fr.length ? fr.reduce((a, b) => a + b, 0) / fr.length : null;
   const alerts = [];
@@ -198,39 +246,53 @@ function rPainel() {
     if (m.freq != null && m.freq < 70) alerts.push(`${a.name}: frequência ${fmt(m.freq, 0)}% em 28 dias`);
     if (m.lastPse != null && m.lastPse >= 9) alerts.push(`${a.name}: PSE ${m.lastPse} no último treino`);
   });
+  Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) <= 2).forEach(w => { const t = ['sono', 'fadiga', 'dor', 'estresse', 'humor'].reduce((x, k) => x + (w[k] || 0), 0); if (t <= 12 || ['sono', 'fadiga', 'dor', 'estresse', 'humor'].some(k => w[k] === 1)) alerts.push(`${S.ath[w.athleteId] ? S.ath[w.athleteId].name : 'Atleta'}: bem-estar baixo em ${fdate(w.date)} (${t}/25)`); });
+  Object.values(S.inj).filter(i => i.catId === S.cat && i.status !== 'resolvida').forEach(i => alerts.push(`${S.ath[i.athleteId] ? S.ath[i.athleteId].name : 'Atleta'}: dor/lesão relatada (${i.local}, ${i.intensidade}/10)`));
   const weeks = []; let mon = dt(today()); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
   for (let i = 0; i < 8; i++) {
-    const ms = iso(mon), end = new Date(mon); end.setDate(end.getDate() + 7); let tot = 0; const who = new Set();
+    const end = new Date(mon); end.setDate(end.getDate() + 7); let tot = 0; const who = new Set();
     ses.forEach(s => { const d = dt(s.date); if (d >= mon && d < end) Object.entries(s.rows || {}).forEach(([id, r]) => { if (r.p === 'P' && r.pse != null) { tot += r.pse * (r.min || s.min || 0); who.add(id); } }); });
-    weeks.push({ ms, avg: who.size ? tot / who.size : 0, n: who.size }); mon.setDate(mon.getDate() - 7);
+    weeks.push({ ms: iso(mon), avg: who.size ? tot / who.size : 0, n: who.size }); mon.setDate(mon.getDate() - 7);
   }
-  const mx = Math.max(1, ...weeks.map(w => w.avg));
   const teamTests = ALL.map(t => { const vals = M.map(({ m }) => m.last && m.last.v[t.k]).filter(v => v != null); return { t, n: vals.length, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null }; }).filter(x => x.n >= 3);
   const mat = { Precoce: 0, Normal: 0, Atrasado: 0 }; M.forEach(({ m }) => { if (m.d.mat) mat[m.d.mat]++; });
-  view.innerHTML = `<section class="card"><h2>${esc(cat.name)} · painel</h2>
+  const nts = Object.values(S.notices).filter(n => n.catId === S.cat).sort((a, b) => (b.at || 0) - (a.at || 0));
+  view.innerHTML = `<section class="card"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">${esc(cat.name)} · painel</h2><button class="sm" data-act="xlsx">Exportar Excel</button></div>
    <div class="kpis"><div class="chip"><span>Atletas ativos</span><b>${ath.length}</b></div><div class="chip"><span>Frequência média (28 dias)</span><b>${avgFreq == null ? '–' : fmt(avgFreq, 0) + '%'}</b></div>
    <div class="chip"><span>Treinos registrados (28 dias)</span><b>${s28.length}</b></div><div class="chip"><span>Carga média/atleta (semana)</span><b>${fmt(weeks[0].avg, 0)} u.a.</b></div><div class="chip${alerts.length ? ' warn' : ''}"><span>Alertas</span><b>${alerts.length}</b></div></div>
    ${alerts.length ? `<h3>Alertas</h3><ul>${alerts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-   <h3>Carga semanal média por atleta (PSE × min)</h3><div class="bars">${weeks.map(w => `<div class="bar"><span>${fdate(w.ms).slice(0, 5)}</span><i style="width:${(w.avg / mx * 100).toFixed(1)}%;${w.avg ? '' : 'background:var(--line);width:2px'}"></i><em>${fmt(w.avg, 0)} · ${w.n} atl.</em></div>`).join('')}</div>
+   <h3>Carga semanal média por atleta (PSE × min)</h3>${barsHTML(weeks, w => w.avg, w => `${fmt(w.avg, 0)} · ${w.n} atl.`)}
    ${mat.Precoce + mat.Normal + mat.Atrasado ? `<h3>Maturação (Mirwald)</h3><div class="kpis"><div class="chip"><span>Precoce</span><b>${mat.Precoce}</b></div><div class="chip"><span>Normal</span><b>${mat.Normal}</b></div><div class="chip"><span>Atrasado</span><b>${mat.Atrasado}</b></div></div>` : ''}
   </section>
   <section class="card"><h2>Atletas</h2><div class="tbl"><table><thead><tr><th>Atleta</th><th>Freq. 28d</th><th>Carga 7d</th><th>Aguda:crônica</th><th>Última PSE</th><th>Maturação</th><th>Última avaliação</th></tr></thead><tbody>
-   ${M.map(({ a, m }) => `<tr><td><button class="sm" data-act="det" data-id="${esc(a.id)}" style="border:0;padding:0;min-height:0;text-align:left;background:none;color:var(--skyd)">${esc(a.name)}</button></td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${m.acwr > 1.5 ? 'r' : m.acwr >= 0.8 && m.acwr <= 1.3 ? 'g' : 'm'}">${fmt(m.acwr, 2)}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`).join('') || '<tr><td colspan="7">Nenhum atleta nesta categoria.</td></tr>'}
-  </tbody></table></div><p class="hint">Aguda:crônica = carga dos últimos 7 dias ÷ média semanal dos últimos 28. Verde 0,8–1,3; vermelho acima de 1,5.</p></section>
+   ${M.map(({ a, m }) => `<tr><td><button class="lnk" data-act="det" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${m.acwr > 1.5 ? 'r' : m.acwr >= 0.8 && m.acwr <= 1.3 ? 'g' : 'm'}">${fmt(m.acwr, 2)}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`).join('') || '<tr><td colspan="7">Nenhum atleta nesta categoria.</td></tr>'}
+  </tbody></table></div><p class="hint">Aguda:crônica = carga dos últimos 7 dias ÷ média semanal dos últimos 28 (inclui personal). Verde 0,8–1,3; vermelho acima de 1,5.</p></section>
   ${teamTests.length ? `<section class="card"><h2>Médias da turma (última avaliação de cada atleta)</h2><div class="kpis">${teamTests.map(x => `<div class="chip"><span>${x.t.l} (${x.t.u}) · n=${x.n}</span><b>${fmt(x.avg, x.t.d)}</b></div>`).join('')}</div></section>` : ''}
+  <section class="card"><h2>Avisos para a categoria</h2>${S.config.portal ? '' : '<p class="hint">Os avisos aparecem para atletas e pais quando o painel deles for ligado em Administração.</p>'}
+   <form id="fNotice" class="grid"><label class="full">Aviso<textarea name="text" rows="2" required placeholder="Ex.: Treino de sexta será às 16h."></textarea></label><div class="full actions"><button class="pri">Publicar aviso</button></div></form>
+   ${nts.map(n => `<div class="row"><div><b>${fdate(n.date)}</b> <span>${esc(n.by || '')}</span><br>${esc(n.text)}</div><button class="sm danger" data-act="delNotice" data-id="${esc(n.id)}">Excluir</button></div>`).join('')}</section>
   ${S.detail && S.ath[S.detail] ? detailCard(S.ath[S.detail]) : ''}`;
 }
 function detailCard(a) {
-  const ev = athEvals(a.id), m = metrics(a, catSes(a.catId)), keys = ALL.filter(t => ev.some(e => e.v[t.k] != null));
+  const ev = athEvals(a.id), m = metrics(a), keys = ALL.filter(t => ev.some(e => e.v[t.k] != null)), canEdit = S.me.role === 'mod' || (S.me.cats || []).includes(a.catId);
+  const ee = S.evEdit && S.evals[S.evEdit] && S.evals[S.evEdit].athleteId === a.id ? S.evals[S.evEdit] : null;
+  const inj = Object.values(S.inj).filter(i => i.athleteId === a.id).sort((x, y) => y.date.localeCompare(x.date));
   return `<section class="card" id="det"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">${esc(a.name)}</h2><button class="sm" data-act="det" data-id="">Fechar</button></div>
-   <p class="muted">${esc([S.cats[a.catId] && S.cats[a.catId].name, a.birth ? fmt(ageAt(a.birth, today()), 1) + ' anos' : 'sem nascimento', a.pos, a.dom && 'perna ' + a.dom.toLowerCase()].filter(Boolean).join(' · '))}</p>
+   <p class="muted">${esc([S.cats[a.catId] ? S.cats[a.catId].name : a.catId === PCAT ? 'Personal' : '', a.birth ? fmt(ageAt(a.birth, today()), 1) + ' anos' : 'sem nascimento', a.pos, a.dom && 'perna ' + a.dom.toLowerCase()].filter(Boolean).join(' · '))}</p>
    <div class="kpis"><div class="chip"><span>Frequência 28d</span><b>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</b></div><div class="chip"><span>Presenças / faltas / justif.</span><b>${m.P} / ${m.F} / ${m.J}</b></div><div class="chip"><span>Carga 7 dias</span><b>${fmt(m.acute, 0)}</b></div>${m.d.mo != null ? `<div class="chip"><span>Maturação</span><b>${m.d.mat} · PVC ${sg(m.d.mo)}${fmt(Math.abs(m.d.mo), 1)}</b></div>` : ''}</div>
-   ${ev.length ? `<div class="tbl"><table><thead><tr><th>Teste</th>${ev.map((e, i) => `<th>AV${i + 1}<br>${fdate(e.date)}</th>`).join('')}</tr></thead><tbody>${keys.map(t => `<tr><td>${t.l} <small class="muted">${t.u}</small></td>${ev.map(e => `<td>${fmt(e.v[t.k], t.d)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sem avaliações.</p>'}
+   ${ee ? `<form id="fEvEdit" class="actions card" style="margin:10px 0"><b>Avaliação de ${fdate(ee.date)}</b><label>Nova data<input type="date" name="date" value="${ee.date}" required></label><button class="pri">Salvar data</button><button type="button" class="danger" data-act="evDel" data-id="${esc(ee.id)}">Excluir esta avaliação</button><button type="button" data-act="evEdit" data-id="">Cancelar</button></form>` : ''}
+   ${ev.length ? `<div class="tbl"><table><thead><tr><th>Teste</th>${ev.map((e, i) => `<th>AV${i + 1}<br>${fdate(e.date)}${canEdit ? `<br><button class="lnk" data-act="evEdit" data-id="${esc(e.id)}">editar</button>` : ''}</th>`).join('')}</tr></thead><tbody>${keys.map(t => `<tr><td>${t.l} <small class="muted">${t.u}</small></td>${ev.map(e => `<td>${fmt(e.v[t.k], t.d)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sem avaliações.</p>'}
+   ${inj.length ? `<h3>Dor e lesão relatadas</h3>${inj.map(i => `<div class="row"><div><b>${fdate(i.date)} · ${esc(i.local)} · ${i.intensidade}/10</b><br><span>${esc(i.obs || '')}</span></div>${i.status !== 'resolvida' ? `<button class="sm" data-act="injOk" data-id="${esc(i.id)}">Marcar resolvida</button>` : '<span class="v g">Resolvida</span>'}</div>`).join('')}` : ''}
+   <div id="healthBox"></div>
    ${a.obs ? `<p class="hint">${esc(a.obs)}</p>` : ''}</section>`;
+}
+async function loadHealth(id) {
+  const box = $('#healthBox'); if (!box) return;
+  try { const s = await getDoc(doc(db, 'health', id)); if (!s.exists()) return; const h = s.data(); box.innerHTML = `<h3>Ficha de saúde (preenchida pelos pais)</h3><p>${esc([h.lesoes && 'Lesões/cirurgias: ' + h.lesoes, h.condicoes && 'Condições/alergias: ' + h.condicoes, h.remedios && 'Remédios: ' + h.remedios, h.emerg && 'Emergência: ' + h.emerg].filter(Boolean).join(' · '))}</p><p class="hint">Atualizada em ${fdate(h.date)}.</p>`; } catch (e) { }
 }
 
 /* ================= chamada e PSE ================= */
-function sesKey(c, d, t) { return `${c}_${d}_${t}`; }
+const sesKey = (c, d, t) => `${c}_${d}_${t}`;
 function ensureDraft() {
   const d = S.dr && S.dr.cat === S.cat ? S.dr : { cat: S.cat, date: today(), type: 'Treino' };
   const key = sesKey(d.cat, d.date, d.type);
@@ -251,7 +313,7 @@ function rChamada() {
    <div class="actions" style="margin:10px 0"><button data-act="allP">Todos presentes</button><button class="pri" data-act="saveSes">Salvar chamada e PSE</button>${d.exists ? '<button class="danger" data-act="delSes">Excluir sessão</button>' : ''}</div>
    <div class="tbl"><table><thead><tr><th>Atleta (A–Z)</th><th>Presença</th><th>PSE</th>${jogo ? '<th>Min jogados</th>' : ''}<th>Carga</th><th>Obs.</th></tr></thead><tbody>
    ${ath.map(a => { const r = d.rows[a.id] || {}, off = r.p && r.p !== 'P'; const L = r.p === 'P' && r.pse != null ? r.pse * ((jogo ? r.min : null) || d.min || 0) : null;
-      return `<tr data-id="${esc(a.id)}"><td>${esc(a.name)}</td><td>${seg(a.id, r.p)}</td><td><input data-f="pse" data-id="${esc(a.id)}" inputmode="numeric" value="${r.pse ?? ''}"${off ? ' disabled' : ''} aria-label="PSE de ${esc(a.name)}"></td>${jogo ? `<td><input data-f="min" data-id="${esc(a.id)}" inputmode="numeric" value="${r.min ?? ''}"${off ? ' disabled' : ''}></td>` : ''}<td id="L_${esc(a.id)}">${L == null ? '–' : fmt(L, 0)}</td><td><input class="w" data-f="obs" data-id="${esc(a.id)}" value="${esc(r.obs || '')}"></td></tr>`; }).join('') || '<tr><td colspan="6">Nenhum atleta nesta categoria.</td></tr>'}
+      return `<tr><td>${esc(a.name)}</td><td>${seg(a.id, r.p)}</td><td><input data-f="pse" data-id="${esc(a.id)}" inputmode="numeric" value="${r.pse ?? ''}"${off ? ' disabled' : ''} aria-label="PSE de ${esc(a.name)}"></td>${jogo ? `<td><input data-f="min" data-id="${esc(a.id)}" inputmode="numeric" value="${r.min ?? ''}"${off ? ' disabled' : ''}></td>` : ''}<td id="L_${esc(a.id)}">${L == null ? '–' : fmt(L, 0)}</td><td><input class="w" data-f="obs" data-id="${esc(a.id)}" value="${esc(r.obs || '')}"></td></tr>`; }).join('') || '<tr><td colspan="6">Nenhum atleta nesta categoria.</td></tr>'}
    </tbody></table></div>
    <div class="actions" style="margin-top:12px"><button class="pri" data-act="saveSes">Salvar chamada e PSE</button><span class="muted" id="chSum"></span></div></section>
    <section class="card"><h2>Sessões anteriores</h2>${catSes(S.cat).slice(-12).reverse().map(s => { const rs = Object.values(s.rows || {}), p = rs.filter(r => r.p === 'P'), ps = p.map(r => r.pse).filter(x => x != null);
@@ -269,8 +331,8 @@ async function saveSes() {
   const bad = Object.values(d.rows).find(r => r.pse != null && (r.pse < 0 || r.pse > 10)); if (bad) return toast('PSE deve ficar entre 0 e 10.');
   const rows = {}; Object.entries(d.rows).forEach(([id, r]) => { if (!r.p && r.pse == null) return; const o = { p: r.p || 'P' }; if (r.pse != null && o.p === 'P') o.pse = r.pse; if (r.min != null && o.p === 'P') o.min = r.min; if (r.obs) o.obs = r.obs; rows[id] = o; });
   if (!Object.keys(rows).length) return toast('Marque a presença de pelo menos um atleta.');
-  try { await setDoc(doc(db, 'sessions', d.key), { catId: d.cat, date: d.date, type: d.type, min, obs: d.obs || '', rows, updatedBy: S.user.uid, updatedAt: Date.now() }); S.dirty = false; d.exists = true; toast('Chamada e PSE salvas.'); render(); }
-  catch (e) { toast(errMsg(e)); }
+  await setDoc(doc(db, 'sessions', d.key), { catId: d.cat, date: d.date, type: d.type, min, obs: d.obs || '', rows, updatedBy: S.user.uid, updatedAt: Date.now() });
+  S.dirty = false; d.exists = true; toast('Chamada e PSE salvas.'); syncPortal(catAth(d.cat).map(a => a.id)); render();
 }
 
 /* ================= testes em lote ================= */
@@ -283,15 +345,18 @@ function ensureTDraft() {
 }
 function rTestes() {
   const t = ensureTDraft(), ath = catAth(S.cat), cols = t.cols.map(k => BYK[k]);
+  const dates = {}; Object.values(S.evals).filter(e => e.catId === S.cat).forEach(e => dates[e.date] = (dates[e.date] || 0) + 1);
   view.innerHTML = `<section class="card"><h2>${esc(S.cats[S.cat].name)} · testes</h2>
    <div class="grid"><label>Data da avaliação<input type="date" id="teD" value="${t.date}"></label><label>Conjunto pronto<select id="teP"><option value="">Escolher…</option>${Object.keys(PRESETS).map(p => `<option>${p}</option>`).join('')}</select></label></div>
    <h3>Testes desta avaliação</h3><div class="pills">${ALL.map(x => `<label><input type="checkbox" data-col="${x.k}"${t.cols.includes(x.k) ? ' checked' : ''}>${x.l}</label>`).join('')}</div>
-   <p class="hint">Digite com vírgula ou ponto. Se o Leger estiver na tabela, o VO2máx é calculado pelo estágio (Léger, 6–18 anos). Campos em branco não apagam nada já salvo em outro teste.</p>
+   <p class="hint">Digite com vírgula ou ponto. Com Leger e VO2 na tabela, o VO2máx sai do estágio (Léger, 6–18 anos). Campo em branco não apaga outro teste já salvo.</p>
    <div class="actions" style="margin:10px 0"><button class="pri" data-act="saveTests">Salvar avaliações</button></div>
    <div class="tbl"><table><thead><tr><th>Atleta (A–Z)</th>${cols.map(c => `<th>${c.l}<br><small>${c.u}</small></th>`).join('')}</tr></thead><tbody>
    ${ath.map(a => `<tr><td>${esc(a.name)}</td>${cols.map(c => { const v = t.rows[a.id] && t.rows[a.id][c.k]; return `<td><input data-tk="${c.k}" data-id="${esc(a.id)}" inputmode="decimal" value="${v == null ? '' : String(v).replace('.', ',')}" aria-label="${c.l} de ${esc(a.name)}"></td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}">Nenhum atleta nesta categoria.</td></tr>`}
    </tbody></table></div>
-   <div class="actions" style="margin-top:12px"><button class="pri" data-act="saveTests">Salvar avaliações</button></div></section>`;
+   <div class="actions" style="margin-top:12px"><button class="pri" data-act="saveTests">Salvar avaliações</button></div></section>
+   <section class="card"><h2>Datas de avaliação desta categoria</h2>${Object.keys(dates).sort().map(d => S.dateEdit === d ? `<form id="fDate" class="row" data-old="${d}"><b>${fdate(d)}</b><input type="date" name="date" value="${d}" required style="max-width:190px"><div class="actions"><button class="pri sm">Mudar para todos (${dates[d]})</button><button type="button" class="sm" data-act="dateEdit" data-d="">Cancelar</button></div></form>` : `<div class="row"><div><b>${fdate(d)}</b> <span>${dates[d]} atletas</span></div><div class="actions"><button class="sm" data-act="dateEdit" data-d="${d}">Mudar data</button><button class="sm" data-act="dateOpen" data-d="${d}">Abrir</button></div></div>`).join('') || '<p class="muted">Nenhuma avaliação ainda.</p>'}
+   <p class="hint">Mudar a data aqui move a avaliação de todos os atletas desta categoria naquele dia.</p></section>`;
 }
 async function saveTests() {
   const t = S.tdr; if (!t) return; let n = 0; const b = writeBatch(db);
@@ -300,32 +365,278 @@ async function saveTests() {
     Object.entries({ ...(old ? old.v : {}), ...t.rows[a.id] }).forEach(([k, x]) => { if (x != null && BYK[k]) v[k] = x; });
     if (!Object.keys(v).length) { if (old) { b.delete(doc(db, 'evals', id)); n++; } return; }
     if (old && JSON.stringify(old.v) === JSON.stringify(v)) return;
-    b.set(doc(db, 'evals', id), { athleteId: a.id, catId: a.catId, date: t.date, v, updatedBy: S.user.uid, updatedAt: Date.now() }); n++;
+    b.set(doc(db, 'evals', id), { athleteId: a.id, catId: a.catId, date: t.date, v, obs: old && old.obs || '', updatedBy: S.user.uid, updatedAt: Date.now() }); n++;
   });
   if (!n) return toast('Nada novo para salvar.');
-  try { await b.commit(); S.dirty = false; t.rows = null; toast(`${n} avaliação(ões) salva(s).`); render(); } catch (e) { toast(errMsg(e)); }
+  await b.commit(); S.dirty = false; t.rows = null; toast(`${n} avaliação(ões) salva(s).`); syncPortal(catAth(S.cat).map(a => a.id)); render();
+}
+async function moveEvals(list, newDate) {
+  const b = writeBatch(db); let n = 0;
+  list.forEach(e => { if (e.date === newDate) return; const nid = `${e.athleteId}_${newDate}`, tgt = S.evals[nid]; const v = { ...e.v, ...(tgt ? tgt.v : {}) };
+    b.set(doc(db, 'evals', nid), { athleteId: e.athleteId, catId: e.catId, date: newDate, v, obs: (tgt && tgt.obs) || e.obs || '', updatedAt: Date.now() }); b.delete(doc(db, 'evals', e.id)); n++; });
+  if (n) await b.commit(); return n;
 }
 
 /* ================= atletas ================= */
 function rAtletas() {
-  const mod = S.me.role === 'mod', ath = catAth(S.cat), ed = S.editAth && S.ath[S.editAth], a = ed || {}, ses = catSes(S.cat);
+  const mod = S.me.role === 'mod', ath = catAth(S.cat), ed = S.editAth && S.ath[S.editAth], a = ed || {};
   const archived = mod ? Object.values(S.ath).filter(x => x.catId === S.cat && x.active === false).sort(byName) : [];
+  const others = ed ? Object.values(S.ath).filter(x => x.id !== ed.id).sort(byName) : [];
   view.innerHTML = `${mod ? `<section class="card"><h2>${ed ? 'Editar atleta' : 'Novo atleta'}</h2><form id="fAth" class="grid">
     <label class="full">Nome<input name="name" required value="${esc(a.name)}" autocomplete="off"></label>
     <label>Nascimento<input type="date" name="birth" value="${esc(a.birth || '')}"></label>
     <label>Sexo<select name="sex"><option value="M">Masculino</option><option value="F">Feminino</option></select></label>
-    <label>Categoria<select name="catId">${Object.values(S.cats).sort((x, y) => (x.order || 0) - (y.order || 0)).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
-    <label>Posição<input name="pos" value="${esc(a.pos)}"></label>
+    <label>Categoria<select name="catId">${Object.values(S.cats).sort((x, y) => (x.order || 0) - (y.order || 0)).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}<option value="${PCAT}">Só personal</option></select></label>
+    <label>Posição / esporte<input name="pos" value="${esc(a.pos)}"></label>
     <label>Perna dominante<select name="dom"><option>Direita</option><option>Esquerda</option><option>Ambas</option></select></label>
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" name="personal" style="width:auto;min-height:0"${a.personal ? ' checked' : ''}>Também é aluno de personal</label>
     <label class="full">Observações<textarea name="obs" rows="2">${esc(a.obs)}</textarea></label>
-    <div class="full actions"><button class="pri">${ed ? 'Salvar alterações' : 'Cadastrar atleta'}</button>${ed ? `<button type="button" data-act="cancelAth">Cancelar</button><button type="button" data-act="archAth" data-id="${esc(ed.id)}">Arquivar</button><button type="button" class="danger" data-act="delAth" data-id="${esc(ed.id)}">Excluir</button>` : ''}</div></form></section>` : ''}
+    <div class="full actions"><button class="pri">${ed ? 'Salvar alterações' : 'Cadastrar atleta'}</button>${ed ? `<button type="button" data-act="cancelAth">Cancelar</button><button type="button" data-act="archAth" data-id="${esc(ed.id)}">Arquivar</button><button type="button" class="danger" data-act="delAth" data-id="${esc(ed.id)}">Excluir</button>` : ''}</div></form>
+    ${ed ? `<h3>Juntar cadastro duplicado</h3><div class="actions"><select id="mergeSel" style="flex:1;min-width:200px"><option value="">Escolha o cadastro duplicado…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)} · ${esc(S.cats[x.catId] ? S.cats[x.catId].name : x.catId === PCAT ? 'Personal' : '')}</option>`).join('')}</select><button class="danger" data-act="merge" data-id="${esc(ed.id)}">Juntar neste</button></div><p class="hint">O cadastro escolhido é apagado; avaliações, presenças, PSE e acessos passam para ${esc(ed.name)}.</p>` : ''}</section>` : ''}
    <section class="card"><h2>${esc(S.cats[S.cat].name)} · ${ath.length} atletas</h2>
-   ${ath.map(x => { const m = metrics(x, ses); return `<div class="row"><div><b>${esc(x.name)}</b>${x.personal ? ' <span class="v m">Personal</span>' : ''}<br><span>${esc([x.birth ? fmt(ageAt(x.birth, today()), 0) + ' anos' : 'sem nascimento', x.pos, m.freq != null ? 'freq. ' + fmt(m.freq, 0) + '%' : null, m.last ? 'última AV ' + fdate(m.last.date) : 'sem AV'].filter(Boolean).join(' · '))}</span></div><div class="actions"><button class="sm" data-act="det" data-id="${esc(x.id)}">Ver ficha</button>${mod ? `<button class="sm" data-act="editAth" data-id="${esc(x.id)}">Editar</button>` : ''}</div></div>`; }).join('') || '<p class="muted">Nenhum atleta.</p>'}
+   ${ath.map(x => { const m = metrics(x); return `<div class="row"><div><b>${esc(x.name)}</b>${x.personal ? ' <span class="v m">Personal</span>' : ''}<br><span>${esc([x.birth ? fmt(ageAt(x.birth, today()), 0) + ' anos' : 'sem nascimento', x.pos, m.freq != null ? 'freq. ' + fmt(m.freq, 0) + '%' : null, m.last ? 'última AV ' + fdate(m.last.date) : 'sem AV'].filter(Boolean).join(' · '))}</span></div><div class="actions"><button class="sm" data-act="det" data-id="${esc(x.id)}">Ver ficha</button>${mod ? `<button class="sm" data-act="editAth" data-id="${esc(x.id)}">Editar</button>` : ''}</div></div>`; }).join('') || '<p class="muted">Nenhum atleta.</p>'}
    ${archived.length ? `<h3>Arquivados</h3>${archived.map(x => `<div class="row"><span>${esc(x.name)}</span><button class="sm" data-act="unarch" data-id="${esc(x.id)}">Reativar</button></div>`).join('')}` : ''}</section>
    ${S.detail && S.ath[S.detail] ? detailCard(S.ath[S.detail]) : ''}`;
   const f = $('#fAth'); if (f) { f.sex.value = a.sex || 'M'; f.dom.value = a.dom || 'Direita'; f.catId.value = a.catId || S.cat; }
 }
+async function mergeAth(keepId, dropId) {
+  const keep = S.ath[keepId], drop = S.ath[dropId]; if (!keep || !drop) return;
+  const ops = [];
+  athEvals(dropId).forEach(e => { const nid = `${keepId}_${e.date}`, tgt = S.evals[nid]; ops.push(b => b.set(doc(db, 'evals', nid), { athleteId: keepId, catId: keep.catId, date: e.date, v: { ...e.v, ...(tgt ? tgt.v : {}) }, obs: (tgt && tgt.obs) || e.obs || '', updatedAt: Date.now() })); ops.push(b => b.delete(doc(db, 'evals', e.id))); });
+  Object.values(S.ses).forEach(s => { if (s.rows && s.rows[dropId]) { const rows = { ...s.rows }; if (!rows[keepId]) rows[keepId] = rows[dropId]; delete rows[dropId]; ops.push(b => b.update(doc(db, 'sessions', s.id), { rows })); } });
+  [['psessions', S.ps], ['rehab', S.rehab], ['wellness', S.well], ['injuries', S.inj]].forEach(([c, m]) => Object.values(m).forEach(x => { if (x.athleteId === dropId) ops.push(b => b.update(doc(db, c, x.id), { athleteId: keepId, catId: keep.catId })); }));
+  Object.values(S.users).forEach(u => { if ((u.athletes || []).includes(dropId)) ops.push(b => b.update(doc(db, 'users', u.id), { athletes: [...new Set(u.athletes.map(x => x === dropId ? keepId : x))] })); });
+  const upd = { obs: [keep.obs, `Juntado com o cadastro "${drop.name}".`].filter(Boolean).join(' ') }; if (!keep.birth && drop.birth) upd.birth = drop.birth; if (drop.personal) upd.personal = true;
+  ops.push(b => b.update(doc(db, 'athletes', keepId), upd)); ops.push(b => b.delete(doc(db, 'athletes', dropId))); ops.push(b => b.delete(doc(db, 'portal', dropId)));
+  for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); ops.slice(i, i + 400).forEach(f => f(b)); await b.commit(); }
+  toast(`${drop.name} foi juntado em ${keep.name}.`);
+}
+
+/* ================= exportar Excel ================= */
+async function exportXlsx(catId) {
+  toast('Gerando planilha…');
+  const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+  const cat = S.cats[catId], ath = catAth(catId), evs = Object.values(S.evals).filter(e => e.catId === catId);
+  const dates = [...new Set(evs.map(e => e.date))].sort(), used = ALL.filter(t => evs.some(e => e.v[t.k] != null && !['peso', 'est', 'sent'].includes(t.k)));
+  const h1 = ['Nº', 'Atleta', 'Nascimento', 'Idade', 'Peso (kg)', 'Estatura (cm)', 'IMC', 'Altura sentado (cm)', 'Distância PVC (anos)', 'Maturação'];
+  used.forEach(t => dates.forEach((d, i) => h1.push(`${t.l} (${t.u}) AV${i + 1} ${fdate(d)}`)));
+  const rows = [h1];
+  ath.forEach((a, n) => { const ev = athEvals(a.id), anth = [...ev].reverse().find(e => e.v.peso || e.v.est) || {}, last = ev[ev.length - 1], d = last ? derive(a, { ...last, v: { ...last.v, ...(anth.v || {}) } }) : {};
+    const r = [n + 1, a.name, fdate(a.birth), a.birth ? Math.floor(ageAt(a.birth, today())) : '', anth.v && anth.v.peso || '', anth.v && anth.v.est || '', d.imc ? +d.imc.toFixed(1) : '', anth.v && anth.v.sent || '', d.mo != null ? +d.mo.toFixed(2) : '', d.mat || ''];
+    used.forEach(t => dates.forEach(dd => { const e = S.evals[`${a.id}_${dd}`]; r.push(e && e.v[t.k] != null ? e.v[t.k] : ''); })); rows.push(r); });
+  const ses = catSes(catId), p1 = ['Atleta', ...ses.map(s => `${fdate(s.date)} ${s.type} (${s.min} min)`), 'Presenças', 'Faltas', 'Frequência %'];
+  const prow = [p1]; ath.forEach(a => { let P = 0, F = 0; const r = [a.name]; ses.forEach(s => { const x = s.rows && s.rows[a.id]; if (x && x.p === 'P') P++; if (x && x.p === 'F') F++; r.push(!x ? '' : x.p === 'P' ? (x.pse ?? 'P') : x.p); }); r.push(P, F, P + F ? Math.round(P / (P + F) * 100) : ''); prow.push(r); });
+  const res = [['Atleta', 'Freq. 28d %', 'Carga 7d', 'Crônica (média semanal 28d)', 'Aguda:crônica', 'Última PSE', 'Maturação', 'Última avaliação']];
+  ath.forEach(a => { const m = metrics(a); res.push([a.name, m.freq != null ? Math.round(m.freq) : '', Math.round(m.acute), Math.round(m.chronic), m.acwr != null ? +m.acwr.toFixed(2) : '', m.lastPse ?? '', m.d.mat || '', m.last ? fdate(m.last.date) : '']); });
+  const wb = XLSX.utils.book_new(), put = (aoa, name, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[0].map((_, i) => ({ wch: i === 0 || (w && i === 1) ? 28 : 14 })); ws['!freeze'] = { xSplit: 2, ySplit: 1 }; XLSX.utils.book_append_sheet(wb, ws, name); };
+  put(rows, 'Avaliação', true); put(prow, 'Chamada e PSE'); put(res, 'Painel');
+  XLSX.writeFile(wb, `MP_Performance_${slug(cat.name)}_${today()}.xlsx`);
+}
+
+/* ================= personal ================= */
+const personalList = () => Object.values(S.ath).filter(a => a.personal && a.active !== false).sort(byName);
+function rPersonal() {
+  const list = personalList(); if (!list.find(a => a.id === S.pAth)) S.pAth = list[0] ? list[0].id : null;
+  const a = S.ath[S.pAth];
+  view.innerHTML = `<section class="card"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">Personal</h2><button class="sm" data-act="pNew">${S.pNew ? 'Fechar cadastro' : 'Novo aluno'}</button></div>
+   <div class="pills" style="margin-top:12px">${list.map(x => `<button class="sm${x.id === S.pAth ? ' pri' : ''}" data-act="pSel" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('') || '<p class="muted">Nenhum aluno de personal. Cadastre um, ou marque "Também é aluno de personal" na ficha de um atleta da Safor.</p>'}</div>
+   ${S.pNew ? `<form id="fPNew" class="grid" style="margin-top:14px"><label class="full">Nome<input name="name" required></label><label>Nascimento<input type="date" name="birth"></label><label>Sexo<select name="sex"><option value="M">Masculino</option><option value="F">Feminino</option></select></label><label>Esporte / objetivo<input name="pos" placeholder="Jiu-jitsu, futebol…"></label><label>Lado dominante<select name="dom"><option>Direita</option><option>Esquerda</option><option>Ambas</option></select></label><label class="full">Observações (lesões, objetivos)<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Cadastrar aluno</button></div></form>` : ''}</section>
+  ${a ? `<section class="card"><h2 style="margin-bottom:4px">${esc(a.name)}</h2><p class="muted">${esc([S.cats[a.catId] ? S.cats[a.catId].name + ' (Safor)' : 'Só personal', a.birth ? fmt(ageAt(a.birth, today()), 1) + ' anos' : 'sem nascimento', a.pos].filter(Boolean).join(' · '))}</p>
+   <nav class="subtabs">${[['avaliar', 'Avaliar'], ['comparar', 'Comparar e relatório'], ['carga', 'Carga PSE'], ['retorno', 'Retorno de lesão']].map(([k, l]) => `<button data-act="pSub" data-s="${k}" class="${S.pSub === k ? 'on' : ''}">${l}</button>`).join('')}</nav></section>
+   ${({ avaliar: pAvaliar, comparar: pComparar, carga: pCarga, retorno: pRetorno })[S.pSub](a)}` : ''}`;
+  if (a && S.pSub === 'avaliar') calcP();
+}
+function newPE(a) { return { athId: a.id, evId: null, date: today(), v: {}, obs: '' }; }
+function pAvaliar(a) {
+  if (!S.pe || S.pe.athId !== a.id) S.pe = newPE(a);
+  const e = S.pe, v = e.v, list = athEvals(a.id);
+  return `<section class="card"><div class="evhead"><span class="tag">${e.evId ? 'Editando avaliação de ' + fdate(S.evals[e.evId] ? S.evals[e.evId].date : e.date) : 'Nova avaliação'}</span><label>Data<input type="date" id="peD" value="${e.date}"></label></div>
+   <div class="kpis" id="calcP"></div>
+   ${T.map(g => `<fieldset><legend>${g.g}</legend>${g.items.map(t => `<div class="fr"><label for="p_${t.k}">${t.l} <small>${t.u}</small></label><div class="fi"><input id="p_${t.k}" data-pk="${t.k}" inputmode="decimal" autocomplete="off" value="${v[t.k] != null ? String(v[t.k]).replace('.', ',') : ''}">${t.tool ? `<button type="button" class="tool" data-act="tool" data-k="${t.k}">${t.tool === 'angle' ? 'Foto' : 'Vídeo'}</button>` : ''}</div></div>`).join('')}</fieldset>`).join('')}
+   <p class="hint">Vídeo: salto pelo tempo de voo (g × t² ÷ 8) ou sprint, quadro a quadro. Foto: ângulo da tíbia com a vertical (dorsiflexão no afundo; rotação de quadril de bruços, joelho a 90°).</p>
+   <label style="margin-top:12px">Observações<textarea id="peO" rows="2">${esc(e.obs)}</textarea></label>
+   <div class="actions" style="margin-top:12px"><button class="pri" data-act="peSave">${e.evId ? 'Salvar alterações' : 'Salvar avaliação'}</button><button data-act="peClear">${e.evId ? 'Cancelar edição' : 'Limpar'}</button></div></section>
+   <section class="card"><h2>Avaliações salvas</h2>${list.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => `<div class="row"><div><b>AV${i + 1}</b> · ${fdate(x.date)} · ${Object.keys(x.v || {}).length} testes</div><div class="actions"><button class="sm" data-act="peEdit" data-id="${esc(x.id)}">Editar</button><button class="sm danger" data-act="evDel" data-id="${esc(x.id)}">Excluir</button></div></div>`).join('') || '<p class="muted">Nenhuma avaliação ainda.</p>'}</section>`;
+}
+function calcP() {
+  const a = S.ath[S.pAth], el = $('#calcP'); if (!a || !el || !S.pe) return; const r = derive(a, S.pe), c = [];
+  c.push(['Idade', r.age != null ? fmt(r.age, 1) + ' anos' : 'sem nascimento']); if (r.imc) c.push(['IMC', fmt(r.imc, 1)]);
+  if (r.mo != null) { c.push(['Maturação', r.mat]); c.push(['Distância do PVC', sg(r.mo) + fmt(Math.abs(r.mo), 1) + ' ano']); }
+  [['ascmj', 'Assim. CMJ'], ['asdf', 'Assim. dorsiflexão'], ['aspr', 'Assim. preensão']].forEach(([k, l]) => { if (r[k] != null) c.push([l, fmt(r[k], 1) + '%', r[k] > 10]); });
+  el.innerHTML = c.map(([l, v, w]) => `<div class="chip${w ? ' warn' : ''}"><span>${l}</span><b>${esc(v)}</b></div>`).join('');
+}
+function pickAB(a) { const e = athEvals(a.id); if (!e.length) return null; const c = S.cmp[a.id] || {}; if (!e.find(x => x.id === c.A)) c.A = e[0].id; if (!e.find(x => x.id === c.B)) c.B = e[e.length - 1].id; S.cmp[a.id] = c; const iA = e.findIndex(x => x.id === c.A), iB = e.findIndex(x => x.id === c.B); return { e, A: e[iA], B: e[iB], iA, iB }; }
+function cmpData(a, A, B) {
+  const dA = derive(a, A), dB = derive(a, B), out = [];
+  T.forEach(g => { const rows = g.items.filter(t => A.v[t.k] != null || B.v[t.k] != null).map(t => ({ t, va: A.v[t.k], vb: B.v[t.k], ver: verdict(t, A.v[t.k], B.v[t.k], S.margin) })); if (rows.length) out.push({ g: g.g, rows }); });
+  const dr = DER.filter(t => dA[t.k] != null || dB[t.k] != null).map(t => ({ t, va: dA[t.k], vb: dB[t.k], ver: verdict(t, dA[t.k], dB[t.k], S.margin) })); if (dr.length) out.push({ g: 'Calculados', rows: dr });
+  const all = out.flatMap(g => g.rows).filter(r => r.ver);
+  const up = all.filter(r => r.ver.c === 'g' && r.t.u !== '%').sort((x, y) => Math.abs(y.ver.pct) - Math.abs(x.ver.pct)).slice(0, 4).map(r => `${r.t.l}: ${fmt(r.va, r.t.d)} → ${fmt(r.vb, r.t.d)} ${r.t.u} (${sg(r.ver.pct)}${fmt(Math.abs(r.ver.pct), 1)}%)`);
+  const att = all.filter(r => r.ver.c === 'r').map(r => `${r.t.l}: ${fmt(r.va, r.t.d)} → ${fmt(r.vb, r.t.d)} ${r.t.u}`);
+  DER.filter(t => t.u === '%' && dB[t.k] > 10).forEach(t => { if (!att.some(x => x.startsWith(t.l))) att.push(`${t.l} em ${fmt(dB[t.k], 1)}% (acima de 10%)`); });
+  return { out, dB, up, att };
+}
+function pComparar(a) {
+  const p = pickAB(a); if (!p) return `<section class="card empty"><p>Nenhuma avaliação ainda. Faça a primeira em Avaliar.</p></section>`;
+  const { e, A, B, iA, iB } = p, { out, dB, up, att } = cmpData(a, A, B);
+  const opt = sel => e.map((x, i) => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>AV${i + 1} · ${fdate(x.date)}</option>`).join('');
+  return `<section class="card"><div class="grid"><label>Antes<select id="cA">${opt(A.id)}</select></label><label>Depois<select id="cB">${opt(B.id)}</select></label><label>Margem para "Manteve" (%)<input id="cM" inputmode="decimal" value="${fmt(S.margin, 0)}"></label></div>
+   ${dB.mo != null ? `<div class="kpis" style="margin-top:12px"><div class="chip"><span>Maturação</span><b>${dB.mat}</b></div><div class="chip"><span>Distância do PVC</span><b>${sg(dB.mo)}${fmt(Math.abs(dB.mo), 1)} ano</b></div><div class="chip"><span>Idade no PVC</span><b>${fmt(dB.apvc, 1)} anos</b></div></div>` : ''}
+   <div class="hl"><div><h3>Principais evoluções</h3>${up.length ? '<ul>' + up.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Nada acima da margem.</p>'}</div><div><h3>Pontos de atenção</h3>${att.length ? '<ul>' + att.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Nenhum.</p>'}</div></div>
+   <div class="tbl"><table><thead><tr><th>Teste</th><th>AV${iA + 1} ${fdate(A.date)}</th><th>AV${iB + 1} ${fdate(B.date)}</th><th>Variação</th><th>Resultado</th></tr></thead><tbody>
+   ${out.map(g => `<tr class="gh"><td colspan="5">${g.g}</td></tr>` + g.rows.map(r => `<tr><td>${r.t.l} <small class="muted">${r.t.u}</small></td><td>${fmt(r.va, r.t.d)}</td><td>${fmt(r.vb, r.t.d)}</td><td>${varTxt(r.t, r.ver)}</td><td>${r.ver ? `<span class="v ${r.ver.c}">${r.ver.txt}</span>` : ''}</td></tr>`).join('')).join('')}
+   </tbody></table></div>
+   <div class="actions" style="margin-top:14px"><button class="pri" data-act="pReport">Baixar relatório (abre e vira PDF)</button><button data-act="pSum">Copiar resumo para WhatsApp</button></div></section>`;
+}
+function reportHTML(a, p) {
+  const { A, B, iA, iB } = p, { out, dB, up, att } = cmpData(a, A, B), age = ageAt(a.birth, B.date);
+  const col = { g: ['#e3f5e8', '#17643a'], r: ['#fde6e4', '#a3261c'], m: ['#fff4d6', '#7a5a00'], n: ['transparent', '#5a6b80'] };
+  const rows = out.map(g => `<tr><td colspan="5" style="background:#eef3f8;font-weight:600">${g.g}</td></tr>` + g.rows.map(r => `<tr><td>${r.t.l} <span style="color:#5a6b80">${r.t.u}</span></td><td>${fmt(r.va, r.t.d)}</td><td>${fmt(r.vb, r.t.d)}</td><td>${varTxt(r.t, r.ver)}</td><td>${r.ver ? `<span style="background:${col[r.ver.c][0]};color:${col[r.ver.c][1]};padding:2px 9px;border-radius:99px;font-weight:600;font-size:12px">${r.ver.txt}</span>` : ''}</td></tr>`).join('')).join('');
+  const li = x => x.length ? '<ul>' + x.map(y => `<li>${esc(y)}</li>`).join('') + '</ul>' : '<p style="color:#5a6b80">Nenhum.</p>';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avaliação – ${esc(a.name)}</title>
+<style>body{font:15px/1.5 Inter,Arial,sans-serif;color:#10223a;margin:0;background:#fff}.top{background:#4fb3e8;padding:22px 20px}.top h1{margin:0;font:700 26px Arial,sans-serif}.w{max-width:820px;margin:0 auto;padding:18px 20px}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.chips div{background:#f1f5f9;border-radius:10px;padding:8px 12px}.chips span{display:block;font-size:11px;color:#5a6b80}table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}td,th{padding:7px 6px;border-bottom:1px solid #dde5ee;text-align:right}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#5a6b80}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.two div{background:#f6f8fb;border-radius:12px;padding:10px 14px}h2{font-size:17px;margin:14px 0 4px}.f{color:#5a6b80;font-size:12px;margin-top:20px}.pb{margin-top:16px;padding:10px 16px;border:0;border-radius:10px;background:#ff7a1a;color:#fff;font-weight:600}@media print{.pb{display:none}.top{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
+<div class="top"><div class="w" style="padding:0"><div style="font-size:13px">MP Performance · Relatório de avaliação física</div><h1>${esc(a.name)}</h1><div style="font-size:14px">${esc(a.pos || '')}</div></div></div>
+<div class="w"><div class="chips"><div><span>Avaliações</span><b>AV${iA + 1} ${fdate(A.date)} → AV${iB + 1} ${fdate(B.date)}</b></div>${age != null ? `<div><span>Idade</span><b>${fmt(age, 1)} anos</b></div>` : ''}${dB.mo != null ? `<div><span>Maturação</span><b>${dB.mat}</b></div><div><span>Idade no pico de crescimento</span><b>${fmt(dB.apvc, 1)} anos</b></div>` : ''}</div>
+<div class="two"><div><h2>Principais evoluções</h2>${li(up)}</div><div><h2>Pontos de atenção</h2>${li(att)}</div></div>
+<table><thead><tr><th>Teste</th><th>AV${iA + 1}</th><th>AV${iB + 1}</th><th>Variação</th><th>Resultado</th></tr></thead><tbody>${rows}</tbody></table>
+${B.obs ? `<h2>Observações</h2><p>${esc(B.obs)}</p>` : ''}
+<button class="pb" onclick="print()">Salvar em PDF / imprimir</button>
+<p class="f">Margem considerada para "Manteve": ${fmt(S.margin, 0)}%. Maturação estimada pela equação de Mirwald (2002). Avaliador: Marcio Patyk · MP Performance.</p></div></body></html>`;
+}
+function summaryText(a, p) {
+  const { A, B, iA, iB } = p, { dB, up, att } = cmpData(a, A, B);
+  let s = `*Avaliação física – ${a.name}*\nAV${iA + 1} ${fdate(A.date)} → AV${iB + 1} ${fdate(B.date)}\n`;
+  if (up.length) s += '\n*Evoluções*\n' + up.map(x => '• ' + x).join('\n') + '\n';
+  if (att.length) s += '\n*Pontos de atenção*\n' + att.map(x => '• ' + x).join('\n') + '\n';
+  if (dB.mo != null) s += `\n*Maturação:* ${dB.mat} (pico de crescimento aos ${fmt(dB.apvc, 1)} anos)\n`;
+  return s + '\nMarcio Patyk · MP Performance';
+}
+function pCarga(a) {
+  const rows = loadsOf(a), m = metrics(a), w = weeksOf(rows), cw = w[0];
+  const zone = m.acwr == null ? '' : m.acwr < 0.8 ? 'abaixo do habitual' : m.acwr <= 1.3 ? 'zona ideal' : m.acwr <= 1.5 ? 'atenção' : 'risco';
+  return `<section class="card"><h2>Registrar sessão</h2><form id="fPS" class="grid"><label>Data<input type="date" name="date" value="${today()}" required></label><label>Duração (min)<input name="min" inputmode="numeric" required placeholder="60"></label>
+   <label>PSE (CR-10)<select name="pse">${PSE.map((l, i) => `<option value="${i}"${i === 5 ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Tipo<select name="type"><option>Personal</option><option>Jogo</option><option>Treino no clube</option><option>Avaliação</option></select></label>
+   <div class="full actions"><button class="pri">Registrar</button></div></form>
+   <div class="kpis"><div class="chip"><span>Carga aguda (7 dias)</span><b>${fmt(m.acute, 0)} u.a.</b></div><div class="chip"><span>Crônica (média semanal 28 d)</span><b>${fmt(m.chronic, 0)} u.a.</b></div><div class="chip${m.acwr > 1.5 ? ' warn' : ''}"><span>Aguda:crônica${zone ? ' · ' + zone : ''}</span><b>${m.acwr == null ? '–' : fmt(m.acwr, 2)}</b></div><div class="chip${cw.mono > 2 ? ' warn' : ''}"><span>Monotonia (semana)</span><b>${fmt(cw.mono, 2)}</b></div><div class="chip"><span>Strain (semana)</span><b>${fmt(cw.strain, 0)}</b></div></div>
+   <h3>Carga semanal (personal + Safor)</h3>${barsHTML(w, x => x.sum, x => `${fmt(x.sum, 0)}${x.mono != null ? ' · M ' + fmt(x.mono, 1) : ''}`)}
+   <p class="hint">Soma o personal e os treinos da Safor. M = monotonia (média diária ÷ desvio-padrão; acima de 2 é semana pouco variada). Aguda:crônica de referência: 0,8–1,3.</p></section>
+   <section class="card"><h2>Sessões</h2>${rows.length ? `<div class="tbl"><table><thead><tr><th>Data</th><th>Origem</th><th>Min</th><th>PSE</th><th>Carga</th><th></th></tr></thead><tbody>${[...rows].reverse().slice(0, 40).map(r => `<tr><td>${fdate(r.date)}</td><td>${esc(r.src === 'Safor' ? 'Safor · ' + (r.p === 'P' ? r.type : r.p === 'F' ? 'falta' : 'justificada') : r.type)}</td><td>${r.min ?? '–'}</td><td>${r.pse ?? '–'}</td><td>${r.p === 'P' && r.pse != null ? fmt(r.pse * (r.min || 0), 0) : '–'}</td><td>${r.id ? `<button class="sm danger" data-act="psDel" data-id="${esc(r.id)}">Excluir</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma sessão.</p>'}</section>`;
+}
+function pRetorno(a) {
+  const cases = Object.values(S.rehab).filter(r => r.athleteId === a.id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const cur = cases.find(r => r.id === S.rhId) || cases.find(r => r.status !== 'liberado') || cases[0];
+  let html = `<section class="card"><h2>Retorno de lesão</h2><form id="fRh" class="grid"><label>Lesão<select name="prot">${Object.entries(PROT).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('')}</select></label><label>Lado<select name="side"><option>Direito</option><option>Esquerdo</option></select></label><label>Data da lesão<input type="date" name="date" value="${today()}" required></label><div class="full actions"><button class="pri">Abrir acompanhamento</button></div></form>
+   ${cases.length > 1 ? `<div class="pills" style="margin-top:10px">${cases.map(c => `<button class="sm${cur && c.id === cur.id ? ' pri' : ''}" data-act="rhSel" data-id="${esc(c.id)}">${fdate(c.date)} · ${c.status === 'liberado' ? 'liberado' : 'em andamento'}</button>`).join('')}</div>` : ''}</section>`;
+  if (!cur) return html;
+  const P = PROT[cur.prot], ck = cur.checks || {};
+  const ph = P.phases.map(f => ({ f, ok: f.c.filter(c => critOk(c, ck[c.k])).length })), atual = ph.findIndex(x => x.ok < x.f.c.length);
+  html += `<section class="card"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">${P.name} · ${esc(cur.side)}</h2>${cur.status === 'liberado' ? `<span class="v g">Liberado em ${fdate(cur.released)}</span>` : `<span class="v m">${atual < 0 ? 'Todos os critérios atingidos' : 'Fase atual: ' + P.phases[atual].n}</span>`}</div>
+   <p class="hint">Lesão em ${fdate(cur.date)} · ${daysAgo(cur.date)} dias. ${P.ref}</p>
+   ${ph.map(({ f, ok }, i) => `<fieldset${atual >= 0 && i > atual ? ' class="lock"' : ''}><legend>${f.n} · ${ok}/${f.c.length}</legend>${f.c.map(c => { const x = ck[c.k] || {}, okc = critOk(c, x);
+      const inp = c.t === 'chk' ? `<label class="ck"><input type="checkbox" data-rc="${c.k}" data-rid="${esc(cur.id)}"${x.ok ? ' checked' : ''}>Atingido</label>`
+        : c.t === 'num' ? `<input data-rn="${c.k}" data-rid="${esc(cur.id)}" inputmode="decimal" value="${x.v ?? ''}" placeholder="valor" style="width:90px">`
+        : `<input data-ra="${c.k}" data-rid="${esc(cur.id)}" inputmode="decimal" value="${x.a ?? ''}" placeholder="lesion." style="width:84px"><input data-rb="${c.k}" data-rid="${esc(cur.id)}" inputmode="decimal" value="${x.b ?? ''}" placeholder="sadio" style="width:84px"><b>${num(x.a) != null && num(x.b) ? fmt(num(x.a) / num(x.b) * 100, 0) + '%' : ''}</b>`;
+      return `<div class="fr"><label>${okc ? '<span class="v g">OK</span> ' : ''}${c.l}${x.date ? ` <small class="muted">${fdate(x.date)}</small>` : ''}</label><div class="fi" style="flex-wrap:wrap;justify-content:flex-end">${inp}</div></div>`; }).join('')}</fieldset>`).join('')}
+   <div class="actions" style="margin-top:14px">${cur.status !== 'liberado' ? `<button class="pri" data-act="rhRelease" data-id="${esc(cur.id)}"${atual < 0 ? '' : ' disabled'}>Liberar para jogo</button>` : ''}<button class="danger sm" data-act="rhDel" data-id="${esc(cur.id)}">Excluir acompanhamento</button></div>
+   <p class="hint">Fases seguintes ficam apagadas até a fase atual fechar todos os critérios. LSI = lado lesionado ÷ sadio × 100.</p></section>`;
+  return html;
+}
+
+/* ================= ferramentas: vídeo e foto ================= */
+let M = null; const mod = $('#mod');
+const MODES = { slow8: { s: 1 / 30, f: 8, l: 'Câmera lenta 240 fps (toca 8× mais devagar)' }, slow4: { s: 1 / 30, f: 4, l: 'Câmera lenta 120 fps (toca 4× mais devagar)' }, n240: { s: 1 / 240, f: 1, l: 'Arquivo 240 fps em tempo real' }, n120: { s: 1 / 120, f: 1, l: 'Arquivo 120 fps em tempo real' }, n60: { s: 1 / 60, f: 1, l: 'Vídeo normal 60 fps' }, n30: { s: 1 / 30, f: 1, l: 'Vídeo normal 30 fps' } };
+function closeMod() { if (M && M.url) URL.revokeObjectURL(M.url); M = null; mod.hidden = true; mod.innerHTML = ''; }
+function attList() { const t = BYK[M.k]; const best = M.att.length ? (t.tool === 'time' ? Math.min(...M.att) : Math.max(...M.att)) : null;
+  $('#attl').innerHTML = M.att.map(x => `<li>${fmt(x, t.d)} ${t.u}${x === best ? ' <b>(melhor)</b>' : ''}</li>`).join('');
+  const u = $('#useA'); u.disabled = best == null; u.textContent = best == null ? 'Usar melhor tentativa' : `Usar ${fmt(best, t.d)} ${t.u}`; M.best = best; }
+function openVideo(k) {
+  const t = BYK[k], J = t.tool === 'jump', md = ls.get('mp-vm') || 'slow8'; M = { k, a: null, b: null, att: [], cur: null };
+  mod.innerHTML = `<div class="mbox" role="dialog" aria-label="Medir pelo vídeo"><div class="mh"><h3 style="margin:0">${J ? 'Salto pelo vídeo' : 'Tempo pelo vídeo'} · ${t.l}</h3><button data-act="close">Fechar</button></div>
+  <p class="hint" style="margin:0">${J ? 'Celular parado no chão, de lado, filmando os pés em câmera lenta. Marque o último quadro com o pé no chão (decolagem) e o primeiro em que toca de novo (aterrissagem). Pernas estendidas no ar.' : 'Celular parado, de lado, enquadrando largada e chegada. Marque o primeiro movimento e o quadro em que cruza a chegada.'}</p>
+  <label class="btn">Escolher vídeo<input type="file" accept="video/*" id="vf" hidden></label>
+  <div class="vwrap"><video id="vv" playsinline muted preload="auto"></video></div>
+  <input type="range" id="vr" min="0" max="1000" value="0" aria-label="Posição no vídeo">
+  <div class="steps"><button data-act="step" data-n="-10">−10</button><button data-act="step" data-n="-1">−1 quadro</button><button data-act="step" data-n="1">+1 quadro</button><button data-act="step" data-n="10">+10</button></div>
+  <div class="mh"><span class="muted" id="vt">Quadro –</span><label style="flex:1;max-width:330px">Tipo de vídeo<select id="vm">${Object.entries(MODES).map(([v, o]) => `<option value="${v}"${v === md ? ' selected' : ''}>${o.l}</option>`).join('')}</select></label></div>
+  <div class="marks"><button id="ma" data-act="mark" data-w="a">${J ? 'Marcar decolagem' : 'Marcar largada'}</button><button id="mb" data-act="mark" data-w="b">${J ? 'Marcar aterrissagem' : 'Marcar chegada'}</button></div>
+  <div class="res"><div><span>${J ? 'Tempo de voo' : 'Tempo'}</span><b id="rt">–</b></div>${J ? '<div><span>Altura do salto</span><b id="rh">–</b></div>' : ''}</div>
+  <div class="actions"><button data-act="addA" id="addA" disabled>Salvar tentativa</button></div><ol class="att" id="attl"></ol>
+  <button class="pri" data-act="useA" id="useA" disabled>Usar melhor tentativa</button>
+  <p class="hint" style="margin:0">Se o vídeo toca devagar aqui, escolha câmera lenta.</p></div>`;
+  mod.hidden = false;
+  const vv = $('#vv'), vr = $('#vr');
+  const upd = () => { const o = MODES[$('#vm').value]; if (vv.duration) vr.value = Math.round(vv.currentTime / vv.duration * 1000); $('#vt').textContent = `Quadro ${Math.round(vv.currentTime / o.s)} · ${fmt(vv.currentTime / o.f, 3)} s real`; };
+  vv.addEventListener('seeked', upd); vv.addEventListener('timeupdate', upd); vv.addEventListener('loadedmetadata', () => { vv.currentTime = 0.001; upd(); });
+  vr.addEventListener('input', () => { if (vv.duration) { vv.pause(); vv.currentTime = vr.value / 1000 * vv.duration; } });
+  $('#vm').addEventListener('change', e => { ls.set('mp-vm', e.target.value); calcV(); });
+  $('#vf').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; if (M.url) URL.revokeObjectURL(M.url); M.url = URL.createObjectURL(f); vv.src = M.url; M.a = M.b = null; $('#ma').classList.remove('set'); $('#mb').classList.remove('set'); calcV(); });
+}
+function calcV() { if (!M) return; const t = BYK[M.k], o = MODES[$('#vm').value], J = t.tool === 'jump'; let val = null;
+  if (M.a != null && M.b != null && M.b > M.a) { const real = (M.b - M.a) / o.f; val = J ? 9.81 * real * real / 8 * 100 : real; $('#rt').textContent = J ? fmt(real * 1000, 0) + ' ms' : fmt(real, 2) + ' s'; if (J) $('#rh').textContent = fmt(val, 1) + ' cm'; }
+  else { $('#rt').textContent = M.a != null && M.b != null ? 'marque na ordem' : '–'; if (J) $('#rh').textContent = '–'; }
+  M.cur = val; $('#addA').disabled = val == null; }
+function openAngle(k) {
+  const t = BYK[k]; M = { k, att: [], pts: [], img: null, cur: null };
+  mod.innerHTML = `<div class="mbox" role="dialog" aria-label="Medir ângulo pela foto"><div class="mh"><h3 style="margin:0">Ângulo pela foto · ${t.l}</h3><button data-act="close">Fechar</button></div>
+  <p class="hint" style="margin:0">Foto com o celular reto, de lado para a perna. Toque primeiro no tornozelo e depois logo abaixo do joelho, seguindo a tíbia. O ângulo é da tíbia com a vertical.</p>
+  <label class="btn">Escolher foto<input type="file" accept="image/*" id="af" hidden></label>
+  <div class="cwrap"><canvas id="ac" width="600" height="400"></canvas></div>
+  <div class="res"><div><span>Ângulo da tíbia com a vertical</span><b id="ra">–</b></div></div>
+  <div class="actions"><button data-act="aClear">Limpar pontos</button><button data-act="addA" id="addA" disabled>Salvar tentativa</button></div><ol class="att" id="attl"></ol>
+  <button class="pri" data-act="useA" id="useA" disabled>Usar melhor tentativa</button></div>`;
+  mod.hidden = false; const c = $('#ac');
+  $('#af').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); if (M.url) URL.revokeObjectURL(M.url); M.url = URL.createObjectURL(f);
+    im.onload = () => { const sc = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)); c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc); M.img = im; M.pts = []; drawA(); }; im.src = M.url; });
+  c.addEventListener('pointerdown', e => { if (!M || !M.img) return; const r = c.getBoundingClientRect(), x = (e.clientX - r.left) * c.width / r.width, y = (e.clientY - r.top) * c.height / r.height; if (M.pts.length >= 2) M.pts = []; M.pts.push({ x, y }); drawA(); });
+}
+function drawA() { const c = $('#ac'); if (!c || !M) return; const g = c.getContext('2d'), u = Math.max(c.width, c.height) / 250;
+  g.clearRect(0, 0, c.width, c.height); if (M.img) g.drawImage(M.img, 0, 0, c.width, c.height);
+  const p = M.pts; let ang = null;
+  if (p.length === 2) { const dx = p[1].x - p[0].x, dy = p[1].y - p[0].y, L = Math.hypot(dx, dy); ang = Math.atan2(Math.abs(dx), Math.abs(dy)) * 180 / Math.PI;
+    g.setLineDash([4 * u, 3 * u]); g.strokeStyle = '#fff'; g.lineWidth = u; g.beginPath(); g.moveTo(p[0].x, p[0].y); g.lineTo(p[0].x, p[0].y + (dy < 0 ? -L : L)); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = '#ff7a1a'; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(p[0].x, p[0].y); g.lineTo(p[1].x, p[1].y); g.stroke(); }
+  p.forEach(q => { g.fillStyle = '#4fb3e8'; g.strokeStyle = '#fff'; g.lineWidth = u; g.beginPath(); g.arc(q.x, q.y, 4 * u, 0, 7); g.fill(); g.stroke(); });
+  M.cur = ang; $('#ra').textContent = ang == null ? (M.img ? (p.length ? 'toque no 2º ponto' : 'toque no tornozelo') : '–') : fmt(ang, 1) + '°'; $('#addA').disabled = ang == null; }
+
+/* ================= painel de atletas e pais (fase 2, ligado em Administração) ================= */
+function teamStats(catId) {
+  const st = {}; if (!catId || catId === PCAT) return st;
+  ALL.forEach(t => { const vals = catAth(catId).map(a => { const e = athEvals(a.id).filter(x => x.v[t.k] != null).pop(); return e ? e.v[t.k] : null; }).filter(v => v != null); if (vals.length >= 3) st[t.k] = vals; });
+  return st;
+}
+async function syncPortal(ids) {
+  if (!S.config.portal || !ids || !ids.length) return;
+  const stats = {}; const b = writeBatch(db); let n = 0;
+  ids.forEach(id => { const a = S.ath[id]; if (!a) return; stats[a.catId] = stats[a.catId] || teamStats(a.catId);
+    const m = metrics(a), ev = athEvals(id), w = weeksOf(loadsOf(a));
+    const tests = ALL.map(t => { const has = ev.filter(e => e.v[t.k] != null); if (!has.length) return null; const last = has[has.length - 1], prev = has.length > 1 ? has[has.length - 2] : null, vals = stats[a.catId][t.k];
+      let pct = null, avg = null; if (vals) { avg = vals.reduce((x, y) => x + y, 0) / vals.length; const below = vals.filter(v => t.b < 0 ? v > last.v[t.k] : v < last.v[t.k]).length; pct = Math.round(below / vals.length * 100); }
+      return { k: t.k, l: t.l, u: t.u, d: t.d, b: t.b, val: last.v[t.k], date: last.date, prev: prev ? prev.v[t.k] : null, avg, pct }; }).filter(Boolean);
+    b.set(doc(db, 'portal', id), { catId: a.catId, name: a.name, updatedAt: Date.now(), freq: m.freq, P: m.P, F: m.F, J: m.J, acute: m.acute, chronic: m.chronic, acwr: m.acwr, weeks: w.map(x => ({ ms: x.ms, sum: x.sum })), tests, mat: m.d.mat || null, apvc: m.d.apvc ?? null }); n++; });
+  if (n) { try { await b.commit(); } catch (e) { console.error(e); } }
+}
+async function portalView() {
+  const me = S.me, ids = me.athletes || [];
+  if (!S.config.portal) { view.innerHTML = `<section class="card"><h2>Olá, ${esc((me.name || '').split(' ')[0])}!</h2><p>O seu painel com presença, carga e evolução nos testes ainda não foi liberado. Assim que o Marcio liberar, ele aparece aqui.</p><p class="muted">Acesso: ${ROLE[me.role]}</p></section>`; return; }
+  S.pv = ids.includes(S.pv) ? S.pv : ids[0];
+  if (!S.pv) { view.innerHTML = `<section class="card"><p>Nenhum atleta vinculado a esta conta. Fale com o Marcio.</p></section>`; return; }
+  let P = null, H = null, notes = [];
+  try { const s = await getDoc(doc(db, 'portal', S.pv)); P = s.exists() ? s.data() : null; } catch (e) { }
+  if (me.role === 'pai') { try { const s = await getDoc(doc(db, 'health', S.pv)); H = s.exists() ? s.data() : null; } catch (e) { } }
+  if (!S.portalNotes) { S.portalNotes = {}; (me.cats || []).forEach(c => S.unsub.push(onSnapshot(query(collection(db, 'notices'), where('catId', '==', c)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') delete S.portalNotes[ch.doc.id]; else S.portalNotes[ch.doc.id] = ch.doc.data(); }); const nb = $('#pNotes'); if (nb) nb.innerHTML = notesHTML(); }, () => {}))); }
+  const wk = P && P.weeks ? P.weeks : [], mx = Math.max(1, ...wk.map(x => x.sum));
+  const scale = (n, l) => `<label>${l}<select name="${n}">${[5, 4, 3, 2, 1].map(v => `<option value="${v}"${v === 3 ? ' selected' : ''}>${v}${v === 5 ? ' · ótimo' : v === 1 ? ' · péssimo' : ''}</option>`).join('')}</select></label>`;
+  view.innerHTML = `<section class="card"><h2>${esc(P ? P.name : 'Meu painel')}</h2>${ids.length > 1 ? `<select id="pvSel">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${i === S.pv && P ? esc(P.name) : 'Atleta ' + (n + 1)}</option>`).join('')}</select>` : ''}
+   ${P ? `<div class="kpis"><div class="chip"><span>Frequência (28 dias)</span><b>${P.freq == null ? '–' : fmt(P.freq, 0) + '%'}</b></div><div class="chip"><span>Presenças / faltas</span><b>${P.P} / ${P.F}</b></div><div class="chip"><span>Carga da semana</span><b>${fmt(P.acute, 0)}</b></div>${P.mat ? `<div class="chip"><span>Maturação</span><b>${esc(P.mat)}</b></div>` : ''}</div>
+   <h3>Carga semanal</h3><div class="bars">${wk.map(w => `<div class="bar"><span>${fdate(w.ms).slice(0, 5)}</span><i style="width:${(w.sum / mx * 100).toFixed(1)}%;${w.sum ? '' : 'background:var(--line);width:2px'}"></i><em>${fmt(w.sum, 0)}</em></div>`).join('')}</div>
+   <h3>Meus testes</h3><div class="tbl"><table><thead><tr><th>Teste</th><th>Último</th><th>Anterior</th><th>Média da turma</th><th>Comparação</th></tr></thead><tbody>${(P.tests || []).map(t => `<tr><td>${esc(t.l)} <small class="muted">${esc(t.u)}</small></td><td>${fmt(t.val, t.d)}</td><td>${fmt(t.prev, t.d)}</td><td>${fmt(t.avg, t.d)}</td><td>${t.b === 0 || t.pct == null ? '–' : `<span class="v ${t.pct >= 50 ? 'g' : 'm'}">${t.pct >= 50 ? 'Acima da média' : 'Abaixo da média'} · melhor que ${t.pct}%</span>`}</td></tr>`).join('')}</tbody></table></div>
+   <p class="hint">Atualizado em ${fdate(iso(new Date(P.updatedAt)))}.</p>` : '<p class="muted">Ainda não há dados.</p>'}</section>
+  <section class="card"><h2>Avisos</h2><div id="pNotes">${notesHTML()}</div></section>
+  <section class="card"><h2>Como você está hoje?</h2><form id="fWell" class="grid">${scale('sono', 'Sono')}${scale('fadiga', 'Disposição (sem cansaço)')}${scale('dor', 'Corpo sem dor muscular')}${scale('estresse', 'Tranquilidade (sem estresse)')}${scale('humor', 'Humor')}<div class="full actions"><button class="pri">Enviar</button></div></form><p class="hint">5 = ótimo, 1 = péssimo. Responda antes do treino.</p></section>
+  <section class="card"><h2>Sentiu dor ou se machucou?</h2><form id="fInj" class="grid"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></section>
+  ${me.role === 'pai' ? `<section class="card"><h2>Ficha de saúde</h2><form id="fHealth" class="grid"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></section>` : ''}`;
+}
+function notesHTML() { const n = Object.values(S.portalNotes || {}).sort((a, b) => (b.at || 0) - (a.at || 0)); return n.length ? n.map(x => `<div class="row"><div><b>${fdate(x.date)}</b><br>${esc(x.text)}</div></div>`).join('') : '<p class="muted">Nenhum aviso.</p>'; }
 
 /* ================= administração ================= */
 const CODE = () => Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
@@ -337,83 +648,115 @@ function rAdmin() {
    ${cats.map((c, i) => `<div class="row"><div style="flex:1;min-width:180px"><input data-catname="${esc(c.id)}" value="${esc(c.name)}" aria-label="Nome da categoria"></div><div class="actions"><button class="sm" data-act="catUp" data-id="${esc(c.id)}"${i ? '' : ' disabled'}>Subir</button><button class="sm" data-act="catAct" data-id="${esc(c.id)}">${c.active === false ? 'Reativar' : 'Arquivar'}</button><span class="muted">${Object.values(S.ath).filter(a => a.catId === c.id && a.active !== false).length} atl.</span></div></div>`).join('') || '<p class="muted">Nenhuma categoria. Crie abaixo ou importe a planilha.</p>'}
    <form id="fCat" class="actions" style="margin-top:10px"><input name="name" placeholder="Nova categoria (ex.: SUB 12)" required style="flex:1;min-width:180px"><button class="pri">Criar categoria</button></form>
    <p class="hint">Mudou o nome? Ele salva ao sair do campo.</p></section>
+  <section class="card"><h2>Painel de atletas e pais</h2><p>${S.config.portal ? '<span class="v g">Ligado</span> Atletas e pais com convite já veem presença, carga, testes contra a média da turma e avisos, e enviam bem-estar, dor e ficha de saúde.' : '<span class="v m">Desligado</span> Pronto para usar. Enquanto estiver desligado, atletas e pais veem só uma mensagem de "em breve".'}</p>
+   <div class="actions" style="margin-top:10px"><button class="${S.config.portal ? '' : 'pri'}" data-act="portalToggle">${S.config.portal ? 'Desligar' : 'Ligar painel'}</button>${S.config.portal ? `<button data-act="portalSync">Atualizar painéis agora (${athAll.length})</button>` : ''}</div></section>
   <section class="card"><h2>Convites de acesso</h2>
    <form id="fInv" class="grid"><label>Papel<select name="role" id="invRole">${['prof', 'atleta', 'pai'].map(r => `<option value="${r}"${r === ir ? ' selected' : ''}>${ROLE[r]}</option>`).join('')}</select></label><label>Para quem (nome)<input name="label" required></label>
    ${ir === 'prof' ? `<div class="full"><span class="muted">Categorias liberadas</span><div class="pills">${cats.filter(c => c.active !== false).map(c => `<label><input type="checkbox" name="cats" value="${esc(c.id)}">${esc(c.name)}</label>`).join('')}</div></div>`
-      : `<label class="full">Atleta vinculado<select name="ath" required><option value="">Escolher…</option>${athAll.map(a => `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(S.cats[a.catId] ? S.cats[a.catId].name : '')}</option>`).join('')}</select></label>`}
+      : `<label class="full">Atleta vinculado<select name="ath" required><option value="">Escolher…</option>${athAll.map(a => `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(S.cats[a.catId] ? S.cats[a.catId].name : 'Personal')}</option>`).join('')}</select></label>`}
    <div class="full actions"><button class="pri">Gerar convite</button></div></form>
    ${inv.length ? `<h3>Convites pendentes</h3>${inv.map(i => `<div class="row"><div><span class="code">${esc(i.id)}</span> <b>${esc(i.label)}</b><br><span>${ROLE[i.role]} · ${esc((i.role === 'prof' ? (i.cats || []).map(c => S.cats[c] && S.cats[c].name) : (i.athletes || []).map(a => S.ath[a] && S.ath[a].name)).filter(Boolean).join(', '))}</span></div><div class="actions"><button class="sm" data-act="copyInv" data-id="${esc(i.id)}">Copiar mensagem</button><button class="sm danger" data-act="delInv" data-id="${esc(i.id)}">Excluir</button></div></div>`).join('')}` : ''}
    <p class="hint">Link do app: ${esc(link)}</p></section>
   <section class="card"><h2>Usuários</h2>${users.map(u => `<div class="row"><div><b>${esc(u.name)}</b> <span class="v ${u.role === 'inativo' ? 'r' : 'n'}">${ROLE[u.role] || u.role}</span><br><span>${esc(u.email)}${u.role === 'prof' ? ' · ' + esc((u.cats || []).map(c => S.cats[c] && S.cats[c].name).filter(Boolean).join(', ')) : ''}${u.role === 'atleta' || u.role === 'pai' ? ' · ' + esc((u.athletes || []).map(a => S.ath[a] && S.ath[a].name).filter(Boolean).join(', ')) : ''}</span>
      ${u.role === 'prof' ? `<div class="pills" style="margin-top:6px">${cats.filter(c => c.active !== false).map(c => `<label><input type="checkbox" data-ucat="${esc(u.id)}" value="${esc(c.id)}"${(u.cats || []).includes(c.id) ? ' checked' : ''}>${esc(c.name)}</label>`).join('')}</div>` : ''}</div>
      ${u.id !== S.user.uid ? `<button class="sm${u.role === 'inativo' ? '' : ' danger'}" data-act="toggleUser" data-id="${esc(u.id)}">${u.role === 'inativo' ? 'Reativar' : 'Desativar'}</button>` : ''}</div>`).join('')}</section>
-  <section class="card"><h2>Importar planilha da Safor</h2><p class="muted">Escolha o arquivo MP_Performance_Safor_import.json. Atletas já existentes são atualizados, sem duplicar.</p>
+  <section class="card"><h2>Importar planilha da Safor</h2><p class="muted">Arquivo MP_Performance_Safor_import.json. Atletas já existentes são atualizados, sem duplicar.</p>
    <label class="btn" style="margin-top:8px">Escolher arquivo<input type="file" id="impF" accept=".json,application/json" hidden></label>${S.imp ? impBox() : ''}</section>
   <section class="card"><h2>Backup</h2><div class="actions"><button data-act="backup">Baixar backup completo (JSON)</button></div><p class="hint">Faça um backup por mês e guarde no Drive.</p></section>`;
 }
 function impBox() {
-  const d = S.imp, avs = [...new Set(d.evals.map(e => e.av))].sort();
+  const d = S.imp, cats = [...new Set(d.evals.map(e => e.catId))], avs = [...new Set(d.evals.map(e => e.av))].sort();
   return `<div style="margin-top:12px"><p><b>${d.categories.length}</b> categorias · <b>${d.athletes.length}</b> atletas · <b>${d.evals.length}</b> avaliações · <b>${d.sessions.length}</b> sessões de PSE</p>
-   <div class="grid">${avs.map(n => `<label>Data da AV${n}<input type="date" data-av="${n}" value="${esc((d.avDatesSuggested || {})[n] || '')}" required></label>`).join('')}</div>
+   <div class="tbl"><table><thead><tr><th>Categoria</th>${avs.map(n => `<th>Data da AV${n}</th>`).join('')}</tr></thead><tbody>${cats.map(c => `<tr><td>${esc((d.categories.find(x => x.id === c) || {}).name || c)}</td>${avs.map(n => d.evals.some(e => e.catId === c && e.av === n) ? `<td><input type="date" data-av="${n}" data-cat="${esc(c)}" value="${esc((d.avDatesSuggested || {})[n] || '')}" required style="width:160px"></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table></div>
    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:8px"><input type="checkbox" id="impS" checked style="width:auto;min-height:0">Importar também as sessões de PSE</label>
    <div class="actions" style="margin-top:10px"><button class="pri" data-act="doImp">Importar agora</button><span class="muted" id="impP"></span></div></div>`;
 }
 async function doImport() {
-  const d = S.imp, dates = {}; document.querySelectorAll('[data-av]').forEach(i => dates[i.dataset.av] = i.value);
-  if (Object.values(dates).some(x => !x)) return toast('Preencha a data de cada AV.');
+  const d = S.imp, dates = {}; let miss = false; document.querySelectorAll('[data-av]').forEach(i => { if (!i.value) miss = true; dates[i.dataset.cat + '|' + i.dataset.av] = i.value; });
+  if (miss) return toast('Preencha a data de cada AV.');
   const ops = [];
   d.categories.forEach(c => ops.push(['cats', c.id, { name: c.name, order: c.order, active: c.active !== false }]));
   d.athletes.forEach(a => { const o = { ...a }; delete o.id; if (o.active == null) o.active = true; ops.push(['athletes', a.id, o, true]); });
-  d.evals.forEach(e => ops.push(['evals', `${e.athleteId}_${dates[e.av]}`, { athleteId: e.athleteId, catId: e.catId, date: dates[e.av], v: e.v, updatedAt: Date.now() }]));
+  d.evals.forEach(e => { const dd = dates[e.catId + '|' + e.av]; ops.push(['evals', `${e.athleteId}_${dd}`, { athleteId: e.athleteId, catId: e.catId, date: dd, v: e.v, updatedAt: Date.now() }]); });
   if ($('#impS').checked) d.sessions.forEach(s => ops.push(['sessions', sesKey(s.catId, s.date, s.type || 'Treino'), { catId: s.catId, date: s.date, type: s.type || 'Treino', min: s.min, obs: '', rows: s.rows, updatedAt: Date.now() }]));
   const p = $('#impP');
-  try {
-    for (let i = 0; i < ops.length; i += 400) {
-      const b = writeBatch(db); ops.slice(i, i + 400).forEach(([c, id, data, merge]) => b.set(doc(db, c, id), data, merge ? { merge: true } : undefined));
-      await b.commit(); p.textContent = `${Math.min(i + 400, ops.length)} de ${ops.length} registros…`;
-    }
-    S.imp = null; toast('Importação concluída.'); render();
-  } catch (e) { toast(errMsg(e)); }
-}
-
-/* ================= portal atleta/pais (fase 2) ================= */
-function portalView() {
-  view.innerHTML = `<section class="card"><h2>Olá, ${esc((S.me.name || '').split(' ')[0])}!</h2><p>Seu painel com presença, carga e evolução nos testes está sendo preparado e chega na próxima atualização do app.</p><p class="muted">Acesso: ${ROLE[S.me.role]}</p></section>`;
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = writeBatch(db); ops.slice(i, i + 400).forEach(([c, id, data, merge]) => b.set(doc(db, c, id), data, merge ? { merge: true } : undefined));
+    await b.commit(); p.textContent = `${Math.min(i + 400, ops.length)} de ${ops.length} registros…`;
+  }
+  S.imp = null; toast('Importação concluída.'); render();
 }
 
 /* ================= eventos ================= */
 function arm(b, fn) { if (b.dataset.arm) return fn(); b.dataset.arm = '1'; const o = b.textContent; b.textContent = 'Confirmar'; b.classList.add('armed'); setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = o; b.classList.remove('armed'); } }, 3500); }
-const leave = () => !S.dirty || confirmLeave();
-function confirmLeave() { toast('Há alterações não salvas. Salve antes de trocar.'); return false; }
+const leave = () => { if (!S.dirty) return true; toast('Há alterações não salvas. Salve antes de trocar.'); return false; };
+function setPE(k, v) { if (!S.pe) return; S.pe.v[k] = v; const i = $('#p_' + k); if (i) i.value = v == null ? '' : String(v).replace('.', ','); }
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, id = b.dataset.id;
   try {
-    if (act === 'logout') { stopSubs(); await signOut(auth); }
+    if (act === 'logout') { stopSubs(); S.portalNotes = null; await signOut(auth); }
     else if (act === 'auth') authView(b.dataset.m);
     else if (act === 'reset') { const e = (document.querySelector('#fLogin [name=email]') || {}).value; if (!e) return toast('Digite seu e-mail no campo acima.'); await sendPasswordResetEmail(auth, e.trim()); toast('Enviamos um link para redefinir a senha.'); }
     else if (act === 'tab') { if (!leave()) return; S.tab = b.dataset.t; ls.set('mp-tab', S.tab); S.detail = null; render(); scrollTo(0, 0); }
-    else if (act === 'det') { S.detail = id || null; render(); if (id) $('#det') && $('#det').scrollIntoView({ behavior: 'smooth' }); }
+    else if (act === 'det') { S.detail = id || null; S.evEdit = null; render(); if (id) { const d = $('#det'); d && d.scrollIntoView({ behavior: 'smooth' }); loadHealth(id); } }
+    else if (act === 'evEdit') { S.evEdit = id || null; render(); const d = $('#det'); d && d.scrollIntoView(); }
+    else if (act === 'evDel') arm(b, async () => { await deleteDoc(doc(db, 'evals', id)); S.evEdit = null; if (S.pe && S.pe.evId === id) S.pe = null; toast('Avaliação excluída.'); });
     else if (act === 'pres') { const r = S.dr.rows[id] = S.dr.rows[id] || {}; r.p = r.p === b.dataset.v ? null : b.dataset.v; if (r.p && r.p !== 'P') { r.pse = null; r.min = null; } S.dirty = true; rChamada(); }
     else if (act === 'allP') { catAth(S.cat).forEach(a => { const r = S.dr.rows[a.id] = S.dr.rows[a.id] || {}; if (!r.p) r.p = 'P'; }); S.dirty = true; rChamada(); }
     else if (act === 'saveSes') await saveSes();
     else if (act === 'delSes') arm(b, async () => { await deleteDoc(doc(db, 'sessions', S.dr.key)); S.dr = null; S.dirty = false; toast('Sessão excluída.'); render(); });
     else if (act === 'openSes') { if (!leave()) return; S.dr = { cat: S.cat, date: b.dataset.date, type: b.dataset.type }; rChamada(); scrollTo(0, 0); }
     else if (act === 'saveTests') await saveTests();
+    else if (act === 'dateEdit') { S.dateEdit = b.dataset.d || null; rTestes(); }
+    else if (act === 'dateOpen') { if (!leave()) return; S.tdr.date = b.dataset.d; S.tdr.rows = null; rTestes(); scrollTo(0, 0); }
     else if (act === 'editAth') { S.editAth = id; render(); scrollTo(0, 0); }
     else if (act === 'cancelAth') { S.editAth = null; render(); }
     else if (act === 'archAth') { await updateDoc(doc(db, 'athletes', id), { active: false }); S.editAth = null; toast('Atleta arquivado.'); }
     else if (act === 'unarch') { await updateDoc(doc(db, 'athletes', id), { active: true }); toast('Atleta reativado.'); }
     else if (act === 'delAth') arm(b, async () => { await deleteDoc(doc(db, 'athletes', id)); S.editAth = null; toast('Atleta excluído (avaliações e PSE antigas ficam no histórico).'); });
+    else if (act === 'merge') { const drop = $('#mergeSel').value; if (!drop) return toast('Escolha o cadastro duplicado.'); arm(b, async () => { await mergeAth(id, drop); }); }
+    else if (act === 'xlsx') await exportXlsx(S.cat);
+    else if (act === 'delNotice') arm(b, async () => { await deleteDoc(doc(db, 'notices', id)); });
+    else if (act === 'injOk') { await updateDoc(doc(db, 'injuries', id), { status: 'resolvida' }); toast('Marcada como resolvida.'); }
     else if (act === 'catUp') { const cs = Object.values(S.cats).sort((a, c) => (a.order || 0) - (c.order || 0)), i = cs.findIndex(c => c.id === id); if (i > 0) { const bb = writeBatch(db); cs.forEach((c, j) => bb.update(doc(db, 'cats', c.id), { order: j === i ? i : j === i - 1 ? i + 1 : j + 1 })); await bb.commit(); } }
     else if (act === 'catAct') { const c = S.cats[id]; await updateDoc(doc(db, 'cats', id), { active: c.active === false }); }
     else if (act === 'copyInv') { const i = S.invites[id], txt = `Olá, ${i.label}! Seu acesso ao MP Performance está liberado.\n\n1. Abra: ${location.origin + location.pathname}\n2. Toque em "Tenho um código de convite"\n3. Código: ${i.id}\n\nDica: no celular, use "Adicionar à Tela de Início" para abrir como app.\nMarcio Patyk · MP Performance`;
       try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole no WhatsApp.'); } catch (e) { prompt('Copie a mensagem:', txt); } }
     else if (act === 'delInv') arm(b, async () => { await deleteDoc(doc(db, 'invites', id)); });
     else if (act === 'toggleUser') { const u = S.users[id]; await updateDoc(doc(db, 'users', id), { role: u.role === 'inativo' ? (u.prevRole || 'prof') : 'inativo', prevRole: u.role === 'inativo' ? null : u.role }); }
+    else if (act === 'portalToggle') { const on = !S.config.portal; await setDoc(doc(db, 'meta', 'config'), { portal: on }, { merge: true }); S.config.portal = on; if (on) { await syncPortal(Object.keys(S.ath)); toast('Painel ligado e atualizado.'); } else toast('Painel desligado.'); }
+    else if (act === 'portalSync') { await syncPortal(Object.keys(S.ath)); toast('Painéis atualizados.'); }
     else if (act === 'doImp') await doImport();
-    else if (act === 'backup') { const data = { app: 'mp-performance', at: new Date().toISOString(), cats: Object.values(S.cats), athletes: Object.values(S.ath), evals: Object.values(S.evals), sessions: Object.values(S.ses), users: Object.values(S.users).map(u => ({ id: u.id, name: u.name, role: u.role, cats: u.cats, athletes: u.athletes })) };
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `MP_Performance_backup_${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    else if (act === 'backup') download(`MP_Performance_backup_${today()}.json`, JSON.stringify({ app: 'mp-performance', at: new Date().toISOString(), cats: Object.values(S.cats), athletes: Object.values(S.ath), evals: Object.values(S.evals), sessions: Object.values(S.ses), psessions: Object.values(S.ps), rehab: Object.values(S.rehab), users: Object.values(S.users).map(u => ({ id: u.id, name: u.name, role: u.role, cats: u.cats, athletes: u.athletes })) }), 'application/json');
+    // personal
+    else if (act === 'pNew') { S.pNew = !S.pNew; rPersonal(); }
+    else if (act === 'pSel') { if (!leave()) return; S.pAth = id; ls.set('mp-path', id); S.pe = null; S.rhId = null; rPersonal(); }
+    else if (act === 'pSub') { if (!leave()) return; S.pSub = b.dataset.s; rPersonal(); }
+    else if (act === 'tool') { const t = BYK[b.dataset.k]; t.tool === 'angle' ? openAngle(t.k) : openVideo(t.k); }
+    else if (act === 'close') closeMod();
+    else if (act === 'step' && M) { const vv = $('#vv'); if (!vv.duration) return; vv.pause(); const o = MODES[$('#vm').value]; vv.currentTime = Math.max(0, Math.min(vv.duration, vv.currentTime + (+b.dataset.n) * o.s)); }
+    else if (act === 'mark' && M) { const vv = $('#vv'); if (!vv.duration) return toast('Escolha um vídeo primeiro.'); M[b.dataset.w] = vv.currentTime; b.classList.add('set'); calcV(); }
+    else if (act === 'addA' && M && M.cur != null) { M.att.push(Math.round(M.cur * 100) / 100); attList(); toast('Tentativa salva.'); }
+    else if (act === 'aClear' && M) { M.pts = []; drawA(); }
+    else if (act === 'useA' && M && M.best != null) { const t = BYK[M.k], v = Math.round(M.best * 10 ** t.d) / 10 ** t.d; setPE(t.k, v); S.dirty = true; closeMod(); calcP(); toast(`${t.l}: ${fmt(v, t.d)} ${t.u}`); }
+    else if (act === 'peSave') { const a = S.ath[S.pAth], e = S.pe, v = {}; Object.entries(e.v).forEach(([k, x]) => { if (x != null) v[k] = x; });
+      if (!Object.keys(v).length) return toast('Preencha pelo menos um teste.');
+      const nid = `${a.id}_${e.date}`, bb = writeBatch(db); bb.set(doc(db, 'evals', nid), { athleteId: a.id, catId: a.catId, date: e.date, v, obs: e.obs || '', updatedBy: S.user.uid, updatedAt: Date.now() }); if (e.evId && e.evId !== nid) bb.delete(doc(db, 'evals', e.evId));
+      await bb.commit(); S.pe = null; S.dirty = false; toast('Avaliação salva.'); syncPortal([a.id]); rPersonal(); scrollTo(0, 0); }
+    else if (act === 'peClear') { S.pe = null; S.dirty = false; rPersonal(); }
+    else if (act === 'peEdit') { const x = S.evals[id]; if (x) { S.pe = { athId: x.athleteId, evId: x.id, date: x.date, v: { ...x.v }, obs: x.obs || '' }; rPersonal(); scrollTo(0, 0); } }
+    else if (act === 'pReport') { const a = S.ath[S.pAth], p = pickAB(a); if (p) download(`Avaliacao_${slug(a.name)}_${p.B.date}.html`, reportHTML(a, p), 'text/html'); }
+    else if (act === 'pSum') { const a = S.ath[S.pAth], p = pickAB(a); if (!p) return; const txt = summaryText(a, p); try { await navigator.clipboard.writeText(txt); toast('Resumo copiado. Cole no WhatsApp.'); } catch (e) { prompt('Copie o resumo:', txt); } }
+    else if (act === 'psDel') arm(b, async () => { await deleteDoc(doc(db, 'psessions', id)); });
+    else if (act === 'rhSel') { S.rhId = id; rPersonal(); }
+    else if (act === 'rhRelease') { await updateDoc(doc(db, 'rehab', id), { status: 'liberado', released: today() }); toast('Atleta liberado para jogo.'); }
+    else if (act === 'rhDel') arm(b, async () => { await deleteDoc(doc(db, 'rehab', id)); S.rhId = null; });
   } catch (e) { console.error(e); toast(errMsg(e)); }
+});
+mod.addEventListener('click', e => { if (e.target === mod) closeMod(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !mod.hidden) closeMod();
+  if (e.key === 'Enter' && e.target.matches('td input')) { e.preventDefault(); const td = e.target.closest('td'), tr = td.closest('tr'), i = [...tr.children].indexOf(td), nx = tr.nextElementSibling; const n = nx && nx.children[i] && nx.children[i].querySelector('input'); if (n) { n.focus(); n.select(); } }
 });
 document.addEventListener('input', e => {
   const el = e.target;
@@ -422,16 +765,17 @@ document.addEventListener('input', e => {
     S.dirty = true; const c = $('#L_' + CSS.escape(el.dataset.id)); if (c) { const L = r.p === 'P' && r.pse != null ? r.pse * ((S.dr.type === 'Jogo' ? r.min : null) || num(S.dr.min) || 0) : null; c.textContent = L == null ? '–' : fmt(L, 0); } sumCh(); }
   else if (el.dataset.tk && S.tdr) { const r = S.tdr.rows[el.dataset.id] = S.tdr.rows[el.dataset.id] || {}; r[el.dataset.tk] = num(el.value); el.classList.add('dirty'); S.dirty = true;
     if (el.dataset.tk === 'leger' && S.tdr.cols.includes('vo2')) { const a = S.ath[el.dataset.id], vo = legerVO2(r.leger, a && ageAt(a.birth, S.tdr.date)); if (vo != null) { r.vo2 = Math.round(vo * 10) / 10; const o = document.querySelector(`[data-tk=vo2][data-id="${CSS.escape(el.dataset.id)}"]`); if (o) { o.value = String(r.vo2).replace('.', ','); o.classList.add('dirty'); } } } }
+  else if (el.dataset.pk && S.pe) { S.pe.v[el.dataset.pk] = num(el.value); S.dirty = true;
+    if (el.dataset.pk === 'leger') { const a = S.ath[S.pAth], vo = legerVO2(S.pe.v.leger, a && ageAt(a.birth, S.pe.date)); if (vo != null) setPE('vo2', Math.round(vo * 10) / 10); } calcP(); }
+  else if (el.id === 'peO' && S.pe) { S.pe.obs = el.value; S.dirty = true; }
   else if (el.id === 'chM' && S.dr) { S.dr.min = num(el.value); S.dirty = true; }
   else if (el.id === 'chO' && S.dr) { S.dr.obs = el.value; S.dirty = true; }
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('td input')) { e.preventDefault(); const td = e.target.closest('td'), tr = td.closest('tr'), i = [...tr.children].indexOf(td), nx = tr.nextElementSibling; const n = nx && nx.children[i] && nx.children[i].querySelector('input'); if (n) { n.focus(); n.select(); } }
+  else if (el.id === 'cM') { const m = num(el.value); if (m != null && m >= 0) { S.margin = m; clearTimeout(S.mt); S.mt = setTimeout(() => { rPersonal(); const i = $('#cM'); if (i) { i.focus(); i.setSelectionRange(99, 99); } }, 600); } }
 });
 document.addEventListener('change', async e => {
   const el = e.target;
   try {
-    if (el.id === 'selCat') { if (!leave()) { el.value = S.cat; return; } S.cat = el.value; ls.set('mp-cat', S.cat); S.detail = null; S.tdr = null; render(); }
+    if (el.id === 'selCat') { if (!leave()) { el.value = S.cat; return; } S.cat = el.value; ls.set('mp-cat', S.cat); S.detail = null; S.tdr = null; S.dateEdit = null; render(); }
     else if (el.id === 'chD' || el.id === 'chT') { if (!leave()) return render(); S.dr = { cat: S.cat, date: $('#chD').value || today(), type: $('#chT').value }; rChamada(); }
     else if (el.id === 'teD') { if (!leave()) return render(); S.tdr.date = el.value || today(); S.tdr.rows = null; rTestes(); }
     else if (el.id === 'teP' && el.value) { S.tdr.cols = PRESETS[el.value].slice(); ls.set('mp-cols', S.tdr.cols.join(',')); rTestes(); }
@@ -440,6 +784,12 @@ document.addEventListener('change', async e => {
     else if (el.id === 'invRole') { S.invRole = el.value; rAdmin(); }
     else if (el.dataset.ucat) { const u = S.users[el.dataset.ucat], cats = new Set(u.cats || []); el.checked ? cats.add(el.value) : cats.delete(el.value); await updateDoc(doc(db, 'users', u.id), { cats: [...cats] }); toast('Categorias do professor atualizadas.'); }
     else if (el.id === 'impF' && el.files[0]) { const d = JSON.parse(await el.files[0].text()); if (!d || d.kind !== 'safor-import') throw { code: 'arquivo inválido' }; S.imp = d; rAdmin(); }
+    else if (el.id === 'peD' && S.pe) { S.pe.date = el.value || today(); calcP(); }
+    else if ((el.id === 'cA' || el.id === 'cB') && S.pAth) { S.cmp[S.pAth] = { ...S.cmp[S.pAth], [el.id === 'cA' ? 'A' : 'B']: el.value }; rPersonal(); }
+    else if (el.id === 'pvSel') { S.pv = el.value; portalView(); }
+    else if (el.dataset.rid) { const r = S.rehab[el.dataset.rid]; if (!r) return; const k = el.dataset.rc || el.dataset.rn || el.dataset.ra || el.dataset.rb, x = { ...((r.checks || {})[k] || {}) };
+      if (el.dataset.rc) x.ok = el.checked; else if (el.dataset.rn) x.v = el.value; else if (el.dataset.ra) x.a = el.value; else x.b = el.value;
+      x.date = today(); await updateDoc(doc(db, 'rehab', r.id), { ['checks.' + k]: x }); }
   } catch (x) { console.error(x); toast(errMsg(x)); }
 });
 document.addEventListener('submit', async e => {
@@ -449,14 +799,26 @@ document.addEventListener('submit', async e => {
     else if (f.id === 'fSetup') await doSetup(d);
     else if (f.id === 'fInvite') await doInvite(d);
     else if (f.id === 'fCat') { const id = d.name.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid(); if (S.cats[id]) return toast('Já existe uma categoria com esse nome.'); await setDoc(doc(db, 'cats', id), { name: d.name.trim(), order: Object.keys(S.cats).length + 1, active: true }); toast('Categoria criada.'); }
-    else if (f.id === 'fAth') { const o = { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: d.catId, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: !!d.personal, active: true };
+    else if (f.id === 'fAth') { const o = { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: d.catId, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: !!d.personal || d.catId === PCAT, active: true };
       if (S.editAth) await updateDoc(doc(db, 'athletes', S.editAth), o); else await setDoc(doc(db, 'athletes', uid()), o);
       toast(S.editAth ? 'Atleta atualizado.' : 'Atleta cadastrado.'); S.editAth = null; render(); }
+    else if (f.id === 'fPNew') { const id = uid(); await setDoc(doc(db, 'athletes', id), { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: PCAT, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: true, active: true }); S.pAth = id; S.pNew = false; S.pSub = 'avaliar'; toast('Aluno cadastrado.'); }
     else if (f.id === 'fInv') { const role = d.role, cats = role === 'prof' ? [...f.querySelectorAll('[name=cats]:checked')].map(x => x.value) : [], athletes = role === 'prof' ? [] : [d.ath];
       if (role === 'prof' && !cats.length) return toast('Marque pelo menos uma categoria.');
       const catsFor = role === 'prof' ? cats : [S.ath[d.ath].catId];
       let code = CODE(); while (S.invites[code]) code = CODE();
       await setDoc(doc(db, 'invites', code), { role, label: d.label.trim(), cats: catsFor, athletes, used: false, createdAt: Date.now(), createdBy: S.user.uid }); toast('Convite gerado: ' + code); }
+    else if (f.id === 'fEvEdit') { const n = await moveEvals([S.evals[S.evEdit]], d.date); S.evEdit = null; toast(n ? 'Data alterada.' : 'A data é a mesma.'); }
+    else if (f.id === 'fDate') { const old = f.dataset.old, list = Object.values(S.evals).filter(x => x.catId === S.cat && x.date === old); const n = await moveEvals(list, d.date); S.dateEdit = null; if (S.tdr) S.tdr.rows = null; toast(`${n} avaliações movidas para ${fdate(d.date)}.`); }
+    else if (f.id === 'fNotice') { await setDoc(doc(db, 'notices', uid()), { catId: S.cat, text: d.text.trim(), date: today(), at: Date.now(), by: S.me.name || '' }); f.reset(); toast('Aviso publicado.'); }
+    else if (f.id === 'fPS') { const a = S.ath[S.pAth], min = num(d.min); if (!min || min <= 0) return toast('Informe a duração em minutos.');
+      await setDoc(doc(db, 'psessions', uid()), { athleteId: a.id, catId: a.catId, date: d.date, min, pse: +d.pse, type: d.type, at: Date.now() }); toast(`Sessão registrada: ${fmt(min * d.pse, 0)} u.a.`); syncPortal([a.id]); }
+    else if (f.id === 'fRh') { const a = S.ath[S.pAth], id = uid(); await setDoc(doc(db, 'rehab', id), { athleteId: a.id, catId: a.catId, prot: d.prot, side: d.side, date: d.date, status: 'ativo', checks: {}, at: Date.now() }); S.rhId = id; toast('Acompanhamento aberto.'); }
+    else if (f.id === 'fWell') { const a = S.pv, s = await getDoc(doc(db, 'portal', a)); const catId = s.exists() ? s.data().catId : (S.me.cats || [])[0];
+      await setDoc(doc(db, 'wellness', `${a}_${today()}`), { athleteId: a, catId, date: today(), sono: +d.sono, fadiga: +d.fadiga, dor: +d.dor, estresse: +d.estresse, humor: +d.humor, by: S.user.uid, at: Date.now() }); toast('Enviado. Bom treino!'); }
+    else if (f.id === 'fInj') { const a = S.pv, s = await getDoc(doc(db, 'portal', a)); const catId = s.exists() ? s.data().catId : (S.me.cats || [])[0];
+      await setDoc(doc(db, 'injuries', uid()), { athleteId: a, catId, date: today(), local: d.local.trim(), intensidade: num(d.intensidade), obs: d.obs || '', status: 'aberta', by: S.user.uid, at: Date.now() }); f.reset(); toast('O preparador foi avisado.'); }
+    else if (f.id === 'fHealth') { await setDoc(doc(db, 'health', S.pv), { lesoes: d.lesoes || '', condicoes: d.condicoes || '', remedios: d.remedios || '', emerg: d.emerg || '', date: today(), by: S.user.uid }); toast('Ficha de saúde salva.'); }
   } catch (x) { console.error(x); toast(errMsg(x)); }
 });
 boot();

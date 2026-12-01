@@ -22,6 +22,20 @@ service cloud.firestore {
         && getAfter(uref()).data.role == 'mod';
     }
 
+    // Configurações gerais (ex.: painel de atletas e pais ligado/desligado).
+    match /meta/config {
+      allow read: if hasMe();
+      allow write: if isMod();
+    }
+
+    // Área Personal: sessões individuais e retorno de lesão (só moderador).
+    match /psessions/{id} {
+      allow read, write: if isMod();
+    }
+    match /rehab/{id} {
+      allow read, write: if isMod();
+    }
+
     match /users/{uid} {
       allow get: if isMod() || (signed() && request.auth.uid == uid);
       allow list: if isMod();
