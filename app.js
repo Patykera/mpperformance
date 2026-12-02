@@ -250,7 +250,57 @@ function teamWeeks(ses, n = 8) {
   }
   return out.reverse();
 }
+/* ================= gráficos (SVG) ================= */
+const niceMax = v => { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+const nfmt = v => v >= 1000 ? fmt(v / 1000, 1) + 'k' : fmt(v, 0);
+// barras (eixo esquerdo) + linha (eixo direito, 0–10 para PSE). marks: índices com ⚽
+function comboChart({ labels, bars, barName, line, lineName, lineMax = 10, ref, refName, marks = [], cur = -1, h = 250 }) {
+  const W = 420, H = Math.round(h * .82), L = 40, R = line ? 28 : 8, T = 24, B = 44, n = labels.length, pw = W - L - R, ph = H - T - B;
+  const bmax = niceMax(Math.max(1, ...bars.filter(x => x != null), ref || 0)), bw = Math.min(40, pw / n * 0.66), x = i => L + pw / n * (i + .5);
+  const yb = v => T + ph - v / bmax * ph, yl = v => T + ph - v / lineMax * ph, step = Math.ceil(n / 7), lbl = n <= 8;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(barName)}">`;
+  for (let g = 0; g <= 4; g++) { const v = bmax * g / 4, y = yb(v); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="grid"/><text x="${L - 6}" y="${y + 4}" class="ax" text-anchor="end">${nfmt(v)}</text>${line ? `<text x="${W - R + 6}" y="${y + 4}" class="ax axr">${fmt(lineMax * g / 4, (lineMax * g / 4) % 1 ? 1 : 0)}</text>` : ''}`; }
+  bars.forEach((v, i) => { if (v == null) return; const y = yb(v); s += `<rect x="${x(i) - bw / 2}" y="${y}" width="${bw}" height="${Math.max(0, T + ph - y)}" rx="5" class="${i === cur ? 'bc' : 'bb'}"/>`; if (v > 0 && lbl) s += line ? (T + ph - y > 22 ? `<text x="${x(i)}" y="${T + ph - 7}" class="vi" text-anchor="middle">${nfmt(v)}</text>` : '') : `<text x="${x(i)}" y="${y - 5}" class="vl" text-anchor="middle">${nfmt(v)}</text>`; });
+  if (ref) { const y = yb(ref); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="ref"/><text x="${W - R - 4}" y="${y - 5}" class="ax reft" text-anchor="end">${esc(refName || 'média')}: ${nfmt(ref)}</text>`; }
+  if (line) { const pts = line.map((v, i) => v == null ? null : [x(i), yl(v)]); let d = ''; pts.forEach(p => { if (p) d += (d ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }); s += `<path d="${d}" class="ln"/>` + pts.map((p, i) => p ? `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" class="lp"/>${lbl ? `<text x="${p[0]}" y="${p[1] - 9}" class="vl lv" text-anchor="middle">${fmt(line[i], 1)}</text>` : ''}` : '').join(''); }
+  labels.forEach((l, i) => { if (i % step && i !== n - 1) return; s += `<text x="${x(i)}" y="${H - B + 18}" class="ax" text-anchor="middle">${esc(l)}</text>`; if (marks[i]) s += `<text x="${x(i)}" y="${H - B + 36}" class="ax mk" text-anchor="middle">⚽</text>`; });
+  s += '</svg>';
+  return s + `<div class="lgd"><span><i class="bb"></i>${esc(barName)}</span>${line ? `<span><i class="ln"></i>${esc(lineName)}</span>` : ''}${ref ? `<span><i class="ref"></i>${esc(refName || 'média')}</span>` : ''}${marks.some(Boolean) ? '<span>⚽ jogo</span>' : ''}</div>`;
+}
+function radarChart(axes, a, b, aName, bName) {
+  const W = 360, C = 180, Rr = 116, n = axes.length, mx = Math.max(150, ...a.filter(v => v != null)) , ang = i => -Math.PI / 2 + i * 2 * Math.PI / n, pt = (v, i) => [C + Math.cos(ang(i)) * Rr * v / mx, C + Math.sin(ang(i)) * Rr * v / mx];
+  let s = `<svg class="chart radar" viewBox="-50 0 ${W + 100} ${W}" role="img" aria-label="${esc(aName)} comparado a ${esc(bName)}">`;
+  [50, 100, 150].filter(r => r <= mx).forEach(r => { s += `<polygon class="grid" points="${axes.map((_, i) => pt(r, i).join(',')).join(' ')}"/>`; });
+  axes.forEach((l, i) => { const [x, y] = pt(mx, i), [lx, ly] = [C + Math.cos(ang(i)) * (Rr + 26), C + Math.sin(ang(i)) * (Rr + 22)]; s += `<line x1="${C}" y1="${C}" x2="${x}" y2="${y}" class="grid"/><text x="${lx}" y="${ly + 4}" class="ax rl2" text-anchor="${Math.abs(lx - C) < 10 ? 'middle' : lx > C ? 'start' : 'end'}">${esc(l)}</text>`; });
+  s += `<polygon class="rb" points="${b.map((v, i) => pt(v, i).join(',')).join(' ')}"/><polygon class="ra" points="${a.map((v, i) => pt(v ?? 0, i).join(',')).join(' ')}"/>` + a.map((v, i) => v == null ? '' : `<circle cx="${pt(v, i)[0]}" cy="${pt(v, i)[1]}" r="4" class="lp"/>`).join('') + '</svg>';
+  return s + `<div class="lgd"><span><i class="ra"></i>${esc(aName)}</span><span><i class="rb"></i>${esc(bName)} (100)</span></div>`;
+}
+function divBars(rows) { // rows: {l, v (%), good}
+  const mx = Math.max(10, ...rows.map(r => Math.abs(r.v || 0)));
+  return `<div class="dbars">${rows.map(r => r.v == null ? `<div class="db"><span>${esc(r.l)}</span><div class="dbt"></div><em>–</em></div>` : `<div class="db"><span>${esc(r.l)}</span><div class="dbt"><i class="${r.good ? 'g' : r.v === 0 ? 'n' : 'r'} ${r.v < 0 ? 'neg' : 'pos'}" style="width:${(Math.abs(r.v) / mx * 50).toFixed(1)}%"></i></div><em class="${r.good ? 'tg' : r.v === 0 ? '' : 'tr'}">${sg(r.v)}${fmt(Math.abs(r.v), 1)}%</em></div>`).join('')}</div>`;
+}
+const IMC_CUT = [[12.5, [13.3, 19.6, 25.5]], [14.5, [14, 20.9, 26.9]], [15.5, [15, 22.3, 27.9]], [99, [16.1, 23.5, 28.7]]];
+const imcClass = (imc, age) => { if (imc == null || age == null) return ''; const c = (IMC_CUT.find(x => age < x[0]) || IMC_CUT[3])[1]; return imc < c[0] ? 'Baixo peso' : imc < c[1] ? 'Eutrófico' : imc < c[2] ? 'Sobrepeso' : 'Obesidade'; };
+const DOW = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+const mondayOf = s => { const d = dt(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+const addDays = (s, n) => { const d = dt(s); d.setDate(d.getDate() + n); return iso(d); };
+const isoWeek = s => { const d = dt(s); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7)); const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7); };
+const acwrStatus = r => r == null ? { t: '–', c: 'n' } : r === 0 ? { t: 'Sem treino 7d', c: 'n' } : r > 1.5 ? { t: 'Risco alto', c: 'r' } : r > 1.3 ? { t: 'Atenção', c: 'm' } : r < 0.8 ? { t: 'Destreino', c: 'm' } : { t: 'Ideal', c: 'g' };
+const rowLoad = (s, r) => r && r.p === 'P' && r.pse != null ? r.pse * (r.min || s.min || 0) : null;
+function catWeekTable(ses) { // semanas com dados da categoria (Safor)
+  const map = {};
+  ses.forEach(s => { const m = mondayOf(s.date), w = map[m] = map[m] || { ms: m, tot: 0, who: new Set(), pses: [], ntr: 0, game: false }; if (s.type === 'Jogo') w.game = true; else w.ntr++; Object.entries(s.rows || {}).forEach(([id, r]) => { const L = rowLoad(s, r); if (L != null) { w.tot += L; w.who.add(id); w.pses.push(r.pse); } }); });
+  return Object.values(map).sort((a, b) => a.ms.localeCompare(b.ms)).map(w => ({ ...w, avg: w.who.size ? w.tot / w.who.size : 0, pse: avgOf(w.pses), pico: w.pses.length ? Math.max(...w.pses) : null }));
+}
 function rPainel() {
+  const tabs = [['geral', 'Visão geral'], ['semana', 'Semana (PSE)'], ['carga', 'Carga e jogos'], ['boletim', 'Boletim'], ['avaliacao', 'Avaliação física']];
+  S.ptab = tabs.find(t => t[0] === S.ptab) ? S.ptab : 'geral';
+  const head = `<div class="subtabs ptabs">${tabs.map(([k, l]) => `<button class="${k === S.ptab ? 'on' : ''}" data-act="ptab" data-t="${k}">${l}</button>`).join('')}</div>`;
+  const body = ({ geral: pGeral, semana: pSemana, carga: pCarga2, boletim: pBoletim, avaliacao: pAval })[S.ptab]();
+  view.innerHTML = head + body + (S.detail && S.ath[S.detail] && S.ptab === 'geral' ? detailCard(S.ath[S.detail]) : '');
+}
+/* ---------- visão geral ---------- */
+function pGeral() {
   const cat = S.cats[S.cat], ath = catAth(S.cat), ses = catSes(S.cat);
   const M = ath.map(a => ({ a, m: metrics(a) }));
   const s28 = ses.filter(s => daysAgo(s.date) >= 0 && daysAgo(s.date) < 28), s56 = ses.filter(s => daysAgo(s.date) >= 28 && daysAgo(s.date) < 56);
@@ -258,28 +308,18 @@ function rPainel() {
   const weeks = teamWeeks(ses), cw = weeks[weeks.length - 1], prev4 = avgOf(weeks.slice(-5, -1).map(w => w.avg).filter(x => x > 0));
   const lastS = ses[ses.length - 1], lastPses = lastS ? Object.values(lastS.rows || {}).filter(r => r.p === 'P' && r.pse != null).map(r => r.pse) : [];
   const well7 = Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) >= 0 && daysAgo(w.date) < 7), wellAvg = avgOf(well7.map(w => WK.reduce((x, k) => x + (w[k] || 0), 0)));
-  // atenção por atleta
-  const att = {};
-  const add = (a, lvl, txt) => { const x = att[a.id] = att[a.id] || { a, lvl: 0, r: [] }; x.lvl = Math.max(x.lvl, lvl); x.r.push(txt); };
-  M.forEach(({ a, m }) => {
-    if (m.acwr != null && m.acwr > 1.5) add(a, 2, `carga ${fmt(m.acwr, 2)}× a habitual`);
-    if (m.streak >= 3) add(a, 1, `${m.streak} faltas seguidas`);
-    if (m.freq != null && m.freq < 70) add(a, 1, `frequência ${fmt(m.freq, 0)}%`);
-    if (m.lastPse != null && m.lastPse >= 9) add(a, 1, `PSE ${m.lastPse} no último treino`);
-  });
+  const att = {}, add = (a, lvl, txt) => { const x = att[a.id] = att[a.id] || { a, lvl: 0, r: [] }; x.lvl = Math.max(x.lvl, lvl); x.r.push(txt); };
+  M.forEach(({ a, m }) => { if (m.acwr != null && m.acwr > 1.5) add(a, 2, `carga ${fmt(m.acwr, 2)}× a habitual`); if (m.streak >= 3) add(a, 1, `${m.streak} faltas seguidas`); if (m.freq != null && m.freq < 70) add(a, 1, `frequência ${fmt(m.freq, 0)}%`); if (m.lastPse != null && m.lastPse >= 9) add(a, 1, `PSE ${m.lastPse} no último treino`); });
   Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) <= 2).forEach(w => { const a = S.ath[w.athleteId]; if (!a) return; const t = WK.reduce((x, k) => x + (w[k] || 0), 0); if (t <= 12 || WK.some(k => w[k] === 1)) add(a, 2, `bem-estar ${t}/25 em ${fdate(w.date).slice(0, 5)}`); });
   Object.values(S.inj).filter(i => i.catId === S.cat && i.status !== 'resolvida').forEach(i => { const a = S.ath[i.athleteId]; if (a) add(a, 2, `dor: ${i.local} (${i.intensidade ?? '?'}/10)`); });
-  const attL = Object.values(att).sort((x, y) => y.lvl - x.lvl || byName(x.a, y.a));
-  const lvlOf = id => att[id] ? att[id].lvl : 0;
-  // testes da turma
-  const teamTests = ALL.map(t => { const vals = M.map(({ a, m }) => ({ a, v: m.last && m.last.v[t.k] })).filter(x => x.v != null); if (vals.length < 3) return null; const vs = vals.map(x => x.v), mn = Math.min(...vs), mx = Math.max(...vs), best = vals.slice().sort((x, y) => t.b < 0 ? x.v - y.v : y.v - x.v)[0]; return { t, n: vals.length, avg: avgOf(vs), mn, mx, best }; }).filter(Boolean);
+  const attL = Object.values(att).sort((x, y) => y.lvl - x.lvl || byName(x.a, y.a)), lvlOf = id => att[id] ? att[id].lvl : 0;
   const mat = { Precoce: [], Normal: [], Atrasado: [] }; M.forEach(({ a, m }) => { if (m.d.mat) mat[m.d.mat].push(a.name.split(' ')[0]); });
-  const matN = mat.Precoce.length + mat.Normal.length + mat.Atrasado.length;
-  const evalN = M.filter(({ m }) => m.last).length;
+  const matN = mat.Precoce.length + mat.Normal.length + mat.Atrasado.length, evalN = M.filter(({ m }) => m.last).length;
   const nts = Object.values(S.notices).filter(n => n.catId === S.cat).sort((a, b) => (b.at || 0) - (a.at || 0));
   const rank = M.slice().sort((x, y) => lvlOf(y.a.id) - lvlOf(x.a.id) || byName(x.a, y.a));
-  const status = attL.filter(x => x.lvl === 2).length ? `${attL.filter(x => x.lvl === 2).length} atleta(s) pedem atenção hoje` : attL.length ? `${attL.length} atleta(s) para acompanhar de perto` : 'Turma sem alertas: tudo dentro do esperado';
-  view.innerHTML = `<section class="hero"><div class="hero-top"><div><span class="eyebrow">Painel da categoria · ${fdate(today())}</span><h1>${esc(cat.name)}</h1><p class="hstat ${attL.some(x => x.lvl === 2) ? 'bad' : attL.length ? 'mid' : 'ok'}">${status}</p></div><button class="sm ghost" data-act="xlsx">Exportar Excel</button></div>
+  const nRed = attL.filter(x => x.lvl === 2).length, status = nRed ? `${nRed} atleta(s) pedem atenção hoje` : attL.length ? `${attL.length} atleta(s) para acompanhar de perto` : 'Turma sem alertas: tudo dentro do esperado';
+  const wt = catWeekTable(ses).slice(-8);
+  return `<section class="hero"><div class="hero-top"><div><span class="eyebrow">Painel da categoria · ${fdate(today())}</span><h1>${esc(cat.name)}</h1><p class="hstat ${nRed ? 'bad' : attL.length ? 'mid' : 'ok'}">${status}</p></div><button class="sm ghost" data-act="xlsx">Exportar Excel</button></div>
    <div class="tiles">
     <div class="tile"><span>Atletas ativos</span><b>${ath.length}</b><em class="dl n">${evalN} com avaliação</em></div>
     <div class="tile"><span>Frequência · 28 dias</span><b>${avgFreq == null ? '–' : fmt(avgFreq, 0) + '%'}</b>${deltaHTML(avgFreq != null && prevFreq != null ? avgFreq - prevFreq : null, ' pp vs. 28 dias antes', true)}</div>
@@ -289,30 +329,117 @@ function rPainel() {
     <div class="tile"><span>Bem-estar · 7 dias</span><b>${wellAvg == null ? '–' : fmt(wellAvg, 1) + '<small>/25</small>'}</b><em class="dl n">${well7.length} ${well7.length === 1 ? 'resposta' : 'respostas'}</em></div>
    </div></section>
   <section class="card"><div class="ch"><h2>Precisa de atenção</h2><span class="v ${attL.length ? 'r' : 'g'}">${attL.length}</span></div>
-   ${attL.length ? `<div class="alerts">${attL.map(x => `<button class="alert l${x.lvl}" data-act="det" data-id="${esc(x.a.id)}"><i></i><b>${esc(x.a.name)}</b><span>${esc(x.r.join(' · '))}</span></button>`).join('')}</div>` : '<p class="okbox">Nenhum alerta de carga, faltas, bem-estar ou dor. Bom trabalho.</p>'}</section>
-  <div class="two">
-   <section class="card"><div class="ch"><h2>Carga semanal da turma</h2><span class="muted">média por atleta</span></div>
-    ${vbars(weeks, w => w.avg, w => w.avg ? fmt(w.avg, 0) : '', w => `${fdate(w.ms).slice(0, 5)}${w.pse != null ? `<br><small>PSE ${fmt(w.pse, 1)}</small>` : ''}`, w => w === cw ? 'cur' : '')}
-    <p class="hint">PSE × minutos (Foster). A barra laranja é a semana atual.</p></section>
-   <section class="card"><div class="ch"><h2>Últimos treinos</h2><span class="muted">${ses.length} no total</span></div>
-    ${ses.slice(-6).reverse().map(s => { const rs = Object.values(s.rows || {}), p = rs.filter(r => r.p === 'P'), ps = p.map(r => r.pse).filter(x => x != null), pr = rs.length ? p.length / rs.length * 100 : 0;
-      return `<div class="sesrow"><div><b>${fdate(s.date).slice(0, 5)}</b><span>${esc(s.type)} · ${s.min} min</span></div><div class="meter"><i style="width:${pr.toFixed(0)}%"></i></div><em>${p.length}/${rs.length}</em><em class="pse">${ps.length ? 'PSE ' + fmt(avgOf(ps), 1) : '–'}</em></div>`; }).join('') || '<p class="muted">Nenhum treino registrado. Use a aba Chamada e PSE.</p>'}</section>
-  </div>
-  <section class="card"><div class="ch"><h2>Semáforo da turma</h2><span class="muted">toque no nome para abrir a ficha</span></div><div class="tbl"><table><thead><tr><th>Atleta</th><th>Status</th><th>Freq. 28d</th><th>Carga 7d</th><th>Aguda:crônica</th><th>Última PSE</th><th>Maturação</th><th>Última AV</th></tr></thead><tbody>
-   ${rank.map(({ a, m }) => { const l = lvlOf(a.id); return `<tr><td><button class="lnk" data-act="det" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td><span class="dot l${l}"></span>${['Ok', 'Acompanhar', 'Atenção'][l]}</td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${m.acwr > 1.5 ? 'r' : m.acwr >= 0.8 && m.acwr <= 1.3 ? 'g' : 'm'}">${fmt(m.acwr, 2)}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="8">Nenhum atleta nesta categoria.</td></tr>'}
-  </tbody></table></div><p class="hint">Aguda:crônica = carga dos últimos 7 dias ÷ média semanal dos últimos 28 (inclui personal). Verde 0,8–1,3; vermelho acima de 1,5.</p></section>
-  <div class="two">
-   ${matN ? `<section class="card"><div class="ch"><h2>Maturação</h2><span class="muted">${matN} atletas · Mirwald</span></div>
+   ${attL.length ? `<div class="alerts">${attL.map(x => `<button class="alert l${x.lvl}" data-act="det" data-id="${esc(x.a.id)}"><i></i><b>${esc(x.a.name)}</b><span>${esc(x.r.join(' · '))}</span></button>`).join('')}</div>` : '<p class="okbox">Nenhum alerta de carga, faltas, bem-estar ou dor.</p>'}</section>
+  <section class="card"><div class="ch"><h2>Carga da equipe nas últimas semanas</h2><button class="sm" data-act="ptab" data-t="carga">Ver tudo</button></div>
+   ${wt.length ? comboChart({ labels: wt.map(w => 'S' + isoWeek(w.ms)), bars: wt.map(w => Math.round(w.avg)), barName: 'Carga média por atleta (u.a.)', line: wt.map(w => w.pse), lineName: 'PSE média', marks: wt.map(w => w.game), cur: wt.findIndex(w => w.ms === mondayOf(today())) }) : '<p class="muted">Sem treinos lançados ainda. Use a aba Chamada e PSE.</p>'}</section>
+  <section class="card"><div class="ch"><h2>Semáforo da turma</h2><span class="muted">toque no nome para abrir a ficha</span></div><div class="tbl"><table><thead><tr><th>Atleta</th><th>Status</th><th>Freq. 28d</th><th>Carga 7d</th><th>ACWR</th><th>Última PSE</th><th>Maturação</th><th>Última AV</th></tr></thead><tbody>
+   ${rank.map(({ a, m }) => { const l = lvlOf(a.id), st = acwrStatus(m.acwr); return `<tr><td><button class="lnk" data-act="det" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td><span class="dot l${l}"></span>${['Ok', 'Acompanhar', 'Atenção'][l]}</td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${st.c}">${fmt(m.acwr, 2)} · ${st.t}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="8">Nenhum atleta nesta categoria.</td></tr>'}
+  </tbody></table></div><p class="hint">ACWR (aguda:crônica) = carga dos últimos 7 dias ÷ média semanal dos últimos 28. Ideal 0,8–1,3 · atenção 1,3–1,5 · risco alto acima de 1,5 · destreino abaixo de 0,8.</p></section>
+  ${matN ? `<section class="card"><div class="ch"><h2>Maturação (pico de crescimento)</h2><span class="muted">${matN} atletas · Mirwald</span></div>
     <div class="stackbar">${['Precoce', 'Normal', 'Atrasado'].map(k => mat[k].length ? `<i class="m-${k}" style="width:${(mat[k].length / matN * 100).toFixed(1)}%">${mat[k].length}</i>` : '').join('')}</div>
     <div class="legend"><span><i class="m-Precoce"></i>Precoce</span><span><i class="m-Normal"></i>Normal</span><span><i class="m-Atrasado"></i>Atrasado</span></div>
-    ${mat.Precoce.length ? `<p class="hint"><b>Precoces:</b> ${esc(mat.Precoce.join(', '))}</p>` : ''}${mat.Atrasado.length ? `<p class="hint"><b>Atrasados:</b> ${esc(mat.Atrasado.join(', '))}. Não compare com os precoces pela idade.</p>` : ''}</section>` : ''}
-   ${teamTests.length ? `<section class="card"><div class="ch"><h2>Testes da turma</h2><span class="muted">última AV de cada atleta</span></div>
-    ${teamTests.map(x => { const span = x.mx - x.mn || 1, pos = (x.avg - x.mn) / span * 100; return `<div class="tt"><div class="tth"><b>${x.t.l}</b><span>média <strong>${fmt(x.avg, x.t.d)}</strong> ${x.t.u} · n=${x.n}</span></div><div class="range"><i style="left:${pos.toFixed(1)}%"></i></div><div class="tth sm2"><span>${fmt(x.t.b < 0 ? x.mx : x.mn, x.t.d)}</span><span>${x.t.b === 0 ? 'amplitude da turma' : `destaque: ${esc(x.best.a.name.split(' ')[0])} (${fmt(x.best.v, x.t.d)})`}</span><span>${fmt(x.t.b < 0 ? x.mn : x.mx, x.t.d)}</span></div></div>`; }).join('')}</section>` : ''}
-  </div>
+    ${mat.Precoce.length ? `<p class="hint"><b>Precoces:</b> ${esc(mat.Precoce.join(', '))}</p>` : ''}${mat.Atrasado.length ? `<p class="hint"><b>Atrasados:</b> ${esc(mat.Atrasado.join(', '))}. Compare pela maturação, não pela idade.</p>` : ''}</section>` : ''}
   <section class="card"><div class="ch"><h2>Avisos para a categoria</h2>${S.config.portal ? '<span class="v g">painel dos pais ligado</span>' : '<span class="v m">painel dos pais desligado</span>'}</div>
    <form id="fNotice" class="grid"><label class="full">Novo aviso<textarea name="text" rows="2" required placeholder="Ex.: Treino de sexta será às 16h."></textarea></label><div class="full actions"><button class="pri">Publicar aviso</button></div></form>
-   ${nts.map(n => `<div class="row"><div><b>${fdate(n.date)}</b> <span>${esc(n.by || '')}</span><br>${esc(n.text)}</div><button class="sm danger" data-act="delNotice" data-id="${esc(n.id)}">Excluir</button></div>`).join('')}</section>
-  ${S.detail && S.ath[S.detail] ? detailCard(S.ath[S.detail]) : ''}`;
+   ${nts.map(n => `<div class="row"><div><b>${fdate(n.date)}</b> <span>${esc(n.by || '')}</span><br>${esc(n.text)}</div><button class="sm danger" data-act="delNotice" data-id="${esc(n.id)}">Excluir</button></div>`).join('')}</section>`;
+}
+/* ---------- semana (Painel Semanal da planilha) ---------- */
+function pSemana() {
+  const ses = catSes(S.cat), cat = S.cats[S.cat];
+  const weeksAvail = [...new Set(ses.map(s => mondayOf(s.date)))].sort();
+  if (!S.wk || S.wkCat !== S.cat) { S.wk = weeksAvail.length ? weeksAvail[weeksAvail.length - 1] : mondayOf(today()); S.wkCat = S.cat; }
+  const ms = S.wk, i = weeksAvail.indexOf(ms);
+  const days = [0, 1, 2, 3, 4, 5, 6].map(k => { const d = addDays(ms, k), ss = ses.filter(s => s.date === d); const rows = []; ss.forEach(s => Object.entries(s.rows || {}).forEach(([id, r]) => { if (r.p === 'P' && r.pse != null) rows.push({ id, pse: r.pse, L: rowLoad(s, r) }); }));
+    const pico = rows.length ? Math.max(...rows.map(r => r.pse)) : null; return { k, d, ss, n: rows.length, med: avgOf(rows.map(r => r.pse)), pico, carga: avgOf(rows.map(r => r.L)), quem: rows.filter(r => r.pse === pico).map(r => (S.ath[r.id] ? S.ath[r.id].name.split(' ')[0] : '?')), game: ss.some(s => s.type === 'Jogo'), pres: ss.length ? ss.reduce((x, s) => x + Object.values(s.rows || {}).filter(r => r.p === 'P').length, 0) : null, tot: ss.length ? ss.reduce((x, s) => x + Object.keys(s.rows || {}).length, 0) : null }; });
+  const show = days.filter(d => d.k < 5 || d.ss.length), all = days.flatMap(d => d.ss), allP = [];
+  all.forEach(s => Object.values(s.rows || {}).forEach(r => { if (r.p === 'P' && r.pse != null) allP.push(r.pse); }));
+  const wkPico = allP.length ? Math.max(...allP) : null, game = days.slice(5).some(d => d.game) || all.some(s => s.type === 'Jogo');
+  const sumCarga = avgOf(show.filter(d => d.carga != null).map(d => d.carga));
+  return `<section class="card"><div class="ch"><h2>${esc(cat.name)} · semana ${isoWeek(ms)}</h2><div class="actions"><button class="sm" data-act="wk" data-n="-1"${i <= 0 && weeksAvail.length ? ' disabled' : ''}>‹ Anterior</button><button class="sm" data-act="wk" data-n="1"${i < 0 || i >= weeksAvail.length - 1 ? ' disabled' : ''}>Próxima ›</button></div></div>
+   <p class="muted">${fdate(ms)} a ${fdate(addDays(ms, 6))} · fim de semana: ${game ? '<b>⚽ jogo</b>' : 'sem jogo registrado'}</p>
+   <div class="kpis"><div class="chip"><span>Treinos na semana</span><b>${all.filter(s => s.type !== 'Jogo').length}</b></div><div class="chip"><span>PSE média da semana</span><b>${allP.length ? fmt(avgOf(allP), 1) : '–'}</b></div><div class="chip"><span>PSE pico</span><b>${wkPico ?? '–'}</b></div><div class="chip"><span>Carga média/atleta por treino</span><b>${sumCarga == null ? '–' : fmt(sumCarga, 0)}</b></div></div>
+   ${allP.length ? comboChart({ labels: show.map(d => DOW[d.k].slice(0, 3) + ' ' + fdate(d.d).slice(0, 5)), bars: show.map(d => d.carga == null ? 0 : Math.round(d.carga)), barName: 'Carga média por atleta (u.a.)', line: show.map(d => d.med), lineName: 'PSE média (0–10)', marks: show.map(d => d.game) }) : '<p class="okbox mid">Nenhuma PSE lançada nesta semana.</p>'}
+   <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Dia</th><th>Respostas</th><th>PSE média</th><th>PSE pico</th><th>Carga média/atleta</th><th>Atleta(s) no pico</th></tr></thead><tbody>
+   ${show.map(d => `<tr><td><b>${DOW[d.k]}</b> ${fdate(d.d).slice(0, 5)}${d.game ? ' ⚽' : ''}</td><td>${d.ss.length ? d.n + (d.tot ? ` <small class="muted">(${d.pres}/${d.tot} pres.)</small>` : '') : '–'}</td><td>${d.med == null ? '–' : `<span class="v ${d.med >= 7 ? 'r' : d.med >= 5 ? 'm' : 'g'}">${fmt(d.med, 1)}</span>`}</td><td>${d.pico ?? '–'}</td><td>${d.carga == null ? '–' : fmt(d.carga, 0)}</td><td style="white-space:normal">${esc(d.quem.join(', ')) || '–'}</td></tr>`).join('')}
+   <tr class="tot"><td><b>Semana</b></td><td>${allP.length}</td><td>${allP.length ? fmt(avgOf(allP), 1) : '–'}</td><td>${wkPico ?? '–'}</td><td>${sumCarga == null ? '–' : fmt(sumCarga, 0)}</td><td></td></tr></tbody></table></div>
+   <p class="hint">PSE: verde até 4 (leve), amarelo 5–6 (moderado), vermelho 7+ (intenso). Em semana de jogo, evite PSE alta na quinta e na sexta.</p></section>`;
+}
+/* ---------- carga e jogos (PSE Semanal, Mensal e Semanas e Jogos) ---------- */
+function pCarga2() {
+  const ses = catSes(S.cat), cat = S.cats[S.cat], wt = catWeekTable(ses), curMs = mondayOf(today());
+  const full = wt.filter(w => w.ms !== curMs && w.avg > 0), ref = avgOf(full.map(w => w.avg));
+  let streak = 0; for (let k = full.length - 1; k >= 0 && full[k].avg > ref; k--) streak++;
+  const months = {}; wt.forEach(w => { const m = w.ms.slice(0, 7); (months[m] = months[m] || []).push(w); });
+  const ml = Object.keys(months).sort(), mAvg = ml.map(m => { const per = {}; ses.filter(s => s.date.slice(0, 7) === m).forEach(s => Object.entries(s.rows || {}).forEach(([id, r]) => { const L = rowLoad(s, r); if (L != null) per[id] = (per[id] || 0) + L; })); return avgOf(Object.values(per)) || 0; });
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const nWeeks = Math.max(1, wt.length);
+  const rows = catAth(S.cat).map(a => { const m = metrics(a), L = loadsOf(a).filter(r => r.src === 'Safor'), tot = L.reduce((x, r) => x + (r.p === 'P' && r.pse != null ? r.pse * (r.min || 0) : 0), 0), w = weeksOf(loadsOf(a))[0];
+    const alerta = w.mono != null && w.mono > 2 ? 'Monotonia alta' : w.strain != null && w.strain > 6000 ? 'Strain alto' : w.sum ? 'OK' : '–';
+    return { a, m, tot, med: tot / nWeeks, sem: w.sum, mono: w.mono, strain: w.strain, alerta, st: acwrStatus(m.acwr) }; }).sort((x, y) => (y.m.acwr || 0) - (x.m.acwr || 0));
+  return `<section class="card"><div class="ch"><h2>${esc(cat.name)} · carga semanal da equipe</h2><span class="muted">${wt.length} semana(s) com treino</span></div>
+   ${wt.length ? `${comboChart({ labels: wt.map(w => 'S' + isoWeek(w.ms)), bars: wt.map(w => Math.round(w.avg)), barName: 'Carga média por atleta (u.a.)', line: wt.map(w => w.pse), lineName: 'PSE média', ref, refName: 'média das semanas', marks: wt.map(w => w.game), cur: wt.findIndex(w => w.ms === curMs) })}
+    <div class="kpis"><div class="chip"><span>Média das semanas completas</span><b>${ref ? fmt(ref, 0) : '–'} u.a.</b></div><div class="chip${streak >= 3 ? ' warn' : ''}"><span>Semanas seguidas acima da média</span><b>${streak}</b></div><div class="chip"><span>Semanas com jogo</span><b>${wt.filter(w => w.game).length}</b></div></div>
+    <p class="hint">Barras = carga média por atleta na semana; linha = PSE média; tracejado = média das semanas completas. ⚽ = semana com jogo.${streak >= 3 ? ' <b>3 ou mais semanas seguidas acima da média: programe uma semana de descarga.</b>' : ''}</p>` : '<p class="muted">Sem treinos lançados ainda.</p>'}</section>
+  ${ml.length ? `<section class="card"><div class="ch"><h2>Carga mensal média da equipe</h2><span class="muted">por atleta</span></div>${comboChart({ labels: ml.map(m => MES[+m.slice(5) - 1] + '/' + m.slice(2, 4)), bars: mAvg.map(Math.round), barName: 'Carga mensal média por atleta (u.a.)', h: 220 })}</section>` : ''}
+  <section class="card"><div class="ch"><h2>Carga por atleta</h2><span class="muted">ordenado pelo ACWR</span></div><div class="tbl"><table><thead><tr><th>Atleta</th><th>Status ACWR</th><th>ACWR</th><th>Semana atual</th><th>Aguda 7d</th><th>Crônica 28d</th><th>Monotonia</th><th>Strain</th><th>Alerta</th><th>Total</th><th>Média/sem.</th></tr></thead><tbody>
+   ${rows.map(r => `<tr><td><button class="lnk" data-act="bol" data-id="${esc(r.a.id)}">${esc(r.a.name)}</button></td><td><span class="v ${r.st.c}">${r.st.t}</span></td><td>${fmt(r.m.acwr, 2)}</td><td>${fmt(r.sem, 0)}</td><td>${fmt(r.m.acute, 0)}</td><td>${fmt(r.m.chronic, 0)}</td><td>${fmt(r.mono, 2)}</td><td>${fmt(r.strain, 0)}</td><td>${r.alerta === 'OK' || r.alerta === '–' ? r.alerta : `<span class="v r">${r.alerta}</span>`}</td><td>${fmt(r.tot, 0)}</td><td>${fmt(r.med, 0)}</td></tr>`).join('') || '<tr><td colspan="11">Nenhum atleta.</td></tr>'}
+  </tbody></table></div><p class="hint">Monotonia = média diária ÷ desvio-padrão da semana (acima de 2 = semana pouco variada). Strain = carga da semana × monotonia (acima de 6.000 = alto). Toque no nome para abrir o boletim.</p></section>`;
+}
+/* ---------- boletim individual ---------- */
+function bolData(a) {
+  const ev = athEvals(a.id), m = metrics(a), team = catAth(a.catId), last = ev[ev.length - 1], first = ev[0];
+  const anth = ev.slice().reverse().find(e => e.v.peso && e.v.est), d = anth ? derive(a, anth) : {}, age = ageAt(a.birth, today());
+  const tests = ALL.filter(t => t.b !== 0 && ev.some(e => e.v[t.k] != null)).map(t => {
+    const has = ev.filter(e => e.v[t.k] != null), v1 = has[0].v[t.k], vl = has[has.length - 1].v[t.k], evo = has.length > 1 && v1 ? (vl - v1) / Math.abs(v1) * 100 : null;
+    const teamV = team.map(x => { const h = athEvals(x.id).filter(e => e.v[t.k] != null).pop(); return h ? h.v[t.k] : null; }).filter(v => v != null);
+    const avg = avgOf(teamV), pos = teamV.filter(v => t.b < 0 ? v < vl : v > vl).length + 1;
+    return { t, v1, vl, evo, good: evo != null && evo * t.b > 0, avg, rank: teamV.length >= 2 ? `${pos}º de ${teamV.length}` : '–', idx: avg ? (t.b < 0 ? avg / vl : vl / avg) * 100 : null };
+  });
+  const w = weeksOf(loadsOf(a))[0], tot = loadsOf(a).reduce((x, r) => x + (r.p === 'P' && r.pse != null ? r.pse * (r.min || 0) : 0), 0);
+  return { ev, m, d, age, anth, tests, w, tot, imc: d.imc, imcC: imcClass(d.imc, anth ? ageAt(a.birth, anth.date) : age) };
+}
+function pBoletim() {
+  const ath = catAth(S.cat); if (!ath.length) return '<section class="card empty">Nenhum atleta nesta categoria.</section>';
+  if (!ath.find(a => a.id === S.bol)) S.bol = ath[0].id;
+  const a = S.ath[S.bol], B = bolData(a), st = acwrStatus(B.m.acwr), rad = B.tests.filter(x => x.idx != null);
+  return `<section class="card noprint"><div class="actions" style="justify-content:space-between"><label style="flex:1;min-width:220px">Atleta<select id="bolSel">${ath.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="actions"><button class="sm" data-act="bolPrint">Imprimir / PDF</button><button class="sm" data-act="bolCopy">Copiar resumo</button></div></div></section>
+  <section class="card boletim" id="boletim"><div class="bolhead"><div><span class="eyebrow2">Safor Academy · Boletim individual do atleta</span><h1>${esc(a.name)}</h1><p class="muted">${esc(S.cats[a.catId] ? S.cats[a.catId].name : '')}${a.pos ? ' · ' + esc(a.pos) : ''} · emitido em ${fdate(today())}</p></div></div>
+   <div class="kpis"><div class="chip"><span>Presença 28 dias</span><b>${B.m.freq == null ? '–' : fmt(B.m.freq, 0) + '%'}</b></div><div class="chip"><span>Nascimento</span><b>${a.birth ? fdate(a.birth) : '–'}</b></div><div class="chip"><span>Idade</span><b>${B.age != null ? Math.floor(B.age) + ' anos' : '–'}</b></div><div class="chip"><span>Peso / estatura</span><b>${B.anth ? fmt(B.anth.v.peso, 1) + ' kg · ' + fmt(B.anth.v.est, 0) + ' cm' : '–'}</b></div><div class="chip"><span>IMC</span><b>${B.imc ? fmt(B.imc, 1) : '–'}</b>${B.imcC ? `<span class="v ${B.imcC === 'Eutrófico' ? 'g' : 'm'}">${B.imcC}</span>` : ''}</div>${B.d.mat ? `<div class="chip"><span>Maturação</span><b>${B.d.mat}</b><span>pico ~${fmt(B.d.apvc, 1)} anos</span></div>` : ''}</div>
+   <h3>Testes físicos — evolução entre avaliações</h3>
+   ${B.tests.length ? `<div class="tbl"><table><thead><tr><th>Teste</th><th>AV1</th><th>Última</th><th>Evol.</th><th>Média equipe</th><th>Ranking</th></tr></thead><tbody>${B.tests.map(x => `<tr><td>${x.t.l} <small class="muted">${x.t.u}</small></td><td>${fmt(x.v1, x.t.d)}</td><td><b>${fmt(x.vl, x.t.d)}</b></td><td>${x.evo == null ? '–' : `<span class="v ${x.good ? 'g' : x.evo === 0 ? 'n' : 'r'}">${sg(x.evo)}${fmt(Math.abs(x.evo), 1)}%</span>`}</td><td>${fmt(x.avg, x.t.d)}</td><td>${x.rank}</td></tr>`).join('')}</tbody></table></div>
+   <div class="two" style="margin-top:12px">${B.tests.some(x => x.evo != null) ? `<div><h3>Evolução % (última × 1ª avaliação)</h3>${divBars(B.tests.map(x => ({ l: x.t.l, v: x.evo == null ? null : x.evo, good: x.good })))}<p class="hint">Verde = melhorou (no tempo de sprint e agilidade, menor é melhor).</p></div>` : '<p class="hint">Evolução aparece a partir da 2ª avaliação.</p>'}
+    ${rad.length >= 3 ? `<div><h3>Atleta × equipe (100 = média)</h3>${radarChart(rad.map(x => x.t.l.replace(' (melhor de 3)', '').replace('Salto horizontal', 'Salto horiz.').replace('Agilidade quadrado', 'Agilidade')), rad.map(x => Math.round(x.idx)), rad.map(() => 100), a.name.split(' ')[0], 'Equipe')}</div>` : ''}</div>` : '<p class="muted">Sem testes registrados.</p>'}
+   <h3>Controle de carga — PSE</h3>
+   <div class="kpis"><div class="chip"><span>Carga total (u.a.)</span><b>${fmt(B.tot, 0)}</b></div><div class="chip"><span>Carga da semana</span><b>${fmt(B.w.sum, 0)}</b></div><div class="chip"><span>Monotonia</span><b>${fmt(B.w.mono, 2)}</b></div><div class="chip"><span>Strain</span><b>${fmt(B.w.strain, 0)}</b></div><div class="chip"><span>ACWR</span><b>${fmt(B.m.acwr, 2)}</b><span class="v ${st.c}">${st.t}</span></div><div class="chip"><span>Presenças/faltas (28d)</span><b>${B.m.P} / ${B.m.F}</b></div></div>
+   ${(() => { const wk = weeksOf(loadsOf(a)).reverse(); return wk.some(w => w.sum) ? comboChart({ labels: wk.map(w => fdate(w.ms).slice(0, 5)), bars: wk.map(w => Math.round(w.sum)), barName: 'Carga semanal do atleta (u.a.)', cur: wk.length - 1, h: 210 }) : ''; })()}
+   <p class="hint">MP Performance · Marcio Patyk – Preparação física. Ranking: 1º = melhor resultado da equipe na última avaliação.</p></section>`;
+}
+function bolSummary(a) {
+  const B = bolData(a), st = acwrStatus(B.m.acwr);
+  let s = `*Boletim – ${a.name}* (${S.cats[a.catId] ? S.cats[a.catId].name : ''})\n`;
+  if (B.anth) s += `Peso ${fmt(B.anth.v.peso, 1)} kg · ${fmt(B.anth.v.est, 0)} cm · IMC ${fmt(B.imc, 1)} (${B.imcC})\n`;
+  s += '\n*Testes (última avaliação)*\n' + B.tests.map(x => `• ${x.t.l}: ${fmt(x.vl, x.t.d)} ${x.t.u}${x.evo != null ? ` (${sg(x.evo)}${fmt(Math.abs(x.evo), 1)}%)` : ''} · ${x.rank}`).join('\n');
+  s += `\n\n*Carga:* semana ${fmt(B.w.sum, 0)} u.a. · ACWR ${fmt(B.m.acwr, 2)} (${st.t})\n*Frequência 28 dias:* ${B.m.freq == null ? '–' : fmt(B.m.freq, 0) + '%'}`;
+  return s + '\n\nMarcio Patyk · MP Performance';
+}
+/* ---------- avaliação física da turma (abas A.F da planilha) ---------- */
+function pAval() {
+  const ath = catAth(S.cat), keys = ALL.filter(t => ath.some(a => athEvals(a.id).some(e => e.v[t.k] != null)));
+  if (!keys.length) return '<section class="card empty">Nenhuma avaliação nesta categoria. Lance na aba Testes.</section>';
+  if (!keys.find(t => t.k === S.avk)) S.avk = (keys.find(t => t.b !== 0) || keys[0]).k;
+  const t = BYK[S.avk], data = ath.map(a => { const h = athEvals(a.id).filter(e => e.v[t.k] != null); const vals = h.map(e => e.v[t.k]); return { a, vals, dates: h.map(e => e.date), last: vals[vals.length - 1], evo: vals.length > 1 && vals[0] ? (vals[vals.length - 1] - vals[0]) / Math.abs(vals[0]) * 100 : null }; });
+  const nAv = Math.max(1, ...data.map(x => x.vals.length)), withV = data.filter(x => x.last != null), avg = avgOf(withV.map(x => x.last));
+  const sorted = withV.slice().sort((x, y) => t.b < 0 ? x.last - y.last : y.last - x.last), pos = id => sorted.findIndex(x => x.a.id === id) + 1;
+  const top = sorted.slice(0, 10);
+  const imcRows = t.k === 'peso' || t.k === 'est';
+  return `<section class="card"><div class="ch"><h2>${esc(S.cats[S.cat].name)} · avaliação física</h2><label style="min-width:220px">Teste<select id="avSel">${keys.map(x => `<option value="${x.k}"${x.k === t.k ? ' selected' : ''}>${x.l} (${x.u})</option>`).join('')}</select></label></div>
+   <div class="kpis"><div class="chip"><span>Avaliados</span><b>${withV.length}/${ath.length}</b></div><div class="chip"><span>Média da equipe</span><b>${fmt(avg, t.d)} ${t.u}</b></div>${t.b !== 0 && sorted.length ? `<div class="chip"><span>Melhor resultado</span><b>${fmt(sorted[0].last, t.d)}</b><span>${esc(sorted[0].a.name)}</span></div>` : ''}<div class="chip"><span>Evolução média</span><b>${(() => { const e = withV.map(x => x.evo).filter(v => v != null); return e.length ? sg(avgOf(e)) + fmt(Math.abs(avgOf(e)), 1) + '%' : '–'; })()}</b></div></div>
+   ${t.b !== 0 && top.length ? `<h3>Ranking (última avaliação)</h3><div class="hbars">${top.map((x, i) => `<div class="hb"><span>${i + 1}º ${esc(x.a.name.split(' ').slice(0, 2).join(' '))}</span><div><i style="width:${(t.b < 0 ? (sorted[sorted.length - 1].last ? Math.min(...sorted.map(s => s.last)) / x.last : 1) : x.last / sorted[0].last) * 100}%"></i></div><em>${fmt(x.last, t.d)}</em></div>`).join('')}</div>` : ''}
+   <h3>Todos os atletas</h3><div class="tbl"><table><thead><tr><th>Atleta</th>${Array.from({ length: nAv }, (_, i) => `<th>AV${i + 1}</th>`).join('')}<th>Evol.</th>${t.b !== 0 ? '<th>Ranking</th>' : ''}${imcRows ? '<th>IMC</th>' : ''}</tr></thead><tbody>
+   ${data.map(x => { const ev = x.evo; const imcE = imcRows ? athEvals(x.a.id).slice().reverse().find(e => e.v.peso && e.v.est) : null, imc = imcE ? imcE.v.peso / (imcE.v.est / 100) ** 2 : null;
+     return `<tr><td><button class="lnk" data-act="bol" data-id="${esc(x.a.id)}">${esc(x.a.name)}</button></td>${Array.from({ length: nAv }, (_, i) => `<td>${fmt(x.vals[i], t.d)}</td>`).join('')}<td>${ev == null ? '–' : `<span class="v ${t.b === 0 ? 'n' : ev * t.b > 0 ? 'g' : ev === 0 ? 'n' : 'r'}">${sg(ev)}${fmt(Math.abs(ev), 1)}%</span>`}</td>${t.b !== 0 ? `<td>${x.last != null ? pos(x.a.id) + 'º' : '–'}</td>` : ''}${imcRows ? `<td>${imc ? fmt(imc, 1) + ' · ' + imcClass(imc, ageAt(x.a.birth, imcE.date)) : '–'}</td>` : ''}</tr>`; }).join('')}
+   <tr class="tot"><td><b>Média da equipe</b></td>${Array.from({ length: nAv }, (_, i) => `<td>${fmt(avgOf(data.map(x => x.vals[i]).filter(v => v != null)), t.d)}</td>`).join('')}<td></td>${t.b !== 0 ? '<td></td>' : ''}${imcRows ? '<td></td>' : ''}</tr></tbody></table></div>
+   <p class="hint">Toque no nome para abrir o boletim do atleta.${t.b < 0 ? ' Neste teste, menor tempo = melhor.' : ''}</p></section>`;
 }
 function detailCard(a) {
   const ev = athEvals(a.id), m = metrics(a), keys = ALL.filter(t => ev.some(e => e.v[t.k] != null)), canEdit = S.me.role === 'mod' || (S.me.cats || []).includes(a.catId);
@@ -767,6 +894,11 @@ document.addEventListener('click', async ev => {
     else if (act === 'delAth') arm(b, async () => { await deleteDoc(doc(db, 'athletes', id)); S.editAth = null; toast('Atleta excluído (avaliações e PSE antigas ficam no histórico).'); });
     else if (act === 'merge') { const drop = $('#mergeSel').value; if (!drop) return toast('Escolha o cadastro duplicado.'); arm(b, async () => { await mergeAth(id, drop); }); }
     else if (act === 'xlsx') await exportXlsx(S.cat);
+    else if (act === 'ptab') { S.ptab = b.dataset.t; S.detail = null; render(); scrollTo(0, 0); }
+    else if (act === 'wk') { const ws = [...new Set(catSes(S.cat).map(x => mondayOf(x.date)))].sort(), i = ws.indexOf(S.wk), j = i + (+b.dataset.n); if (ws[j]) { S.wk = ws[j]; render(); } }
+    else if (act === 'bol') { S.bol = id; S.ptab = 'boletim'; if (S.tab !== 'inicio') { S.tab = 'inicio'; } render(); scrollTo(0, 0); }
+    else if (act === 'bolPrint') { window.print(); }
+    else if (act === 'bolCopy') { const t = bolSummary(S.ath[S.bol]); try { await navigator.clipboard.writeText(t); toast('Resumo copiado. Cole no WhatsApp.'); } catch (e) { prompt('Copie o resumo:', t); } }
     else if (act === 'delNotice') arm(b, async () => { await deleteDoc(doc(db, 'notices', id)); });
     else if (act === 'injOk') { await updateDoc(doc(db, 'injuries', id), { status: 'resolvida' }); toast('Marcada como resolvida.'); }
     else if (act === 'catUp') { const cs = Object.values(S.cats).sort((a, c) => (a.order || 0) - (c.order || 0)), i = cs.findIndex(c => c.id === id); if (i > 0) { const bb = writeBatch(db); cs.forEach((c, j) => bb.update(doc(db, 'cats', c.id), { order: j === i ? i : j === i - 1 ? i + 1 : j + 1 })); await bb.commit(); } }
@@ -826,7 +958,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   try {
-    if (el.id === 'selCat') { if (!leave()) { el.value = S.cat; return; } S.cat = el.value; ls.set('mp-cat', S.cat); S.detail = null; S.tdr = null; S.dateEdit = null; render(); }
+    if (el.id === 'bolSel') { S.bol = el.value; render(); }
+    else if (el.id === 'avSel') { S.avk = el.value; render(); }
+    else if (el.id === 'selCat') { if (!leave()) { el.value = S.cat; return; } S.cat = el.value; ls.set('mp-cat', S.cat); S.detail = null; S.tdr = null; S.dateEdit = null; render(); }
     else if (el.id === 'chD' || el.id === 'chT') { if (!leave()) return render(); S.dr = { cat: S.cat, date: $('#chD').value || today(), type: $('#chT').value }; rChamada(); }
     else if (el.id === 'teD') { if (!leave()) return render(); S.tdr.date = el.value || today(); S.tdr.rows = null; rTestes(); }
     else if (el.id === 'teP' && el.value) { S.tdr.cols = PRESETS[el.value].slice(); ls.set('mp-cols', S.tdr.cols.join(',')); rTestes(); }

@@ -158,6 +158,34 @@ tr.gh td{font:600 15px Outfit,sans-serif;background:var(--bg);text-align:left}
 .notice{border-left:4px solid var(--sky);background:var(--bg);border-radius:10px;padding:10px 12px;margin-bottom:8px}.notice b{font:600 14px Outfit,sans-serif;color:var(--skyd)}.notice p{margin:2px 0 0}
 @media(max-width:600px){.hero{border-radius:16px;padding:16px 14px}.ring{width:96px;height:96px}.vbars{height:160px}.vb b{font-size:10px}.sesrow{grid-template-columns:minmax(0,1fr) 70px auto}.sesrow em.pse{display:none}}
 @media(prefers-reduced-motion:no-preference){.card{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+
+/* gráficos da planilha (02/12 v2) */
+.ptabs{margin:0 0 12px}
+.chart{width:100%;height:auto;display:block;font-family:inherit}
+.chart .grid line{stroke:var(--line);stroke-width:1}
+.chart .grid{fill:none}.chart .ax,.chart .axr{font-size:13px;fill:var(--mut)}
+.chart .bb{fill:var(--sky);opacity:.8}.chart .bc{fill:var(--skyd);opacity:1}
+.chart .vl{paint-order:stroke;stroke:var(--card);stroke-width:3px;font-size:13px;fill:var(--ink);font-weight:600}
+.chart .ref{stroke:#e0a100;stroke-width:2;stroke-dasharray:6 4}.chart .vi{font-size:12px;fill:#fff;font-weight:700}.chart .reft{paint-order:stroke;stroke:var(--card);stroke-width:3px;font-size:12px;fill:#b07d00;font-weight:600}
+.chart .ln{fill:none;stroke:#e5484d;stroke-width:2.5}.chart .lp{fill:#e5484d}.chart .lv{font-size:13px;fill:#e5484d;font-weight:700}
+.chart .mk{font-size:14px}
+.chart .ra{fill:rgba(255,122,26,.25);stroke:var(--acc);stroke-width:2}.chart .rb{fill:none;stroke:var(--mut);stroke-width:1.5;stroke-dasharray:5 4}
+.chart .rl2{font-size:14px;fill:var(--ink)}
+.lgd i.bb{background:var(--sky)}.lgd i.ln{background:#e5484d;height:3px;vertical-align:3px}.lgd i.ref{border-top:2px dashed #e0a100;height:0;vertical-align:3px}.lgd i.ra{background:rgba(255,122,26,.5)}.lgd i.rb{border:1.5px dashed var(--mut);height:8px}
+.lgd{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mut);margin-top:6px}.lgd i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.dbars{display:grid;gap:8px}.db{display:grid;grid-template-columns:minmax(90px,38%) 1fr;gap:8px;align-items:center;font-size:13px}
+.dbt{position:relative;height:22px;background:var(--bg);border-radius:6px;overflow:hidden}.dbt:before{content:'';position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--mut)}
+.dbt i{position:absolute;top:3px;bottom:3px;border-radius:4px}.dbt i.g{background:#2e9e5b}.dbt i.r{background:#e5484d}.dbt i.n{background:var(--mut)}
+.dbt em{position:absolute;top:2px;font-style:normal;font-size:12px;font-weight:700}.dbt em.tg{color:#1f7a44}.dbt em.tr{color:#c22f34}
+.hbars{display:grid;gap:6px;margin:6px 0 12px}.hb{display:grid;grid-template-columns:minmax(110px,40%) 1fr 56px;gap:8px;align-items:center;font-size:13px}
+.hb div{height:16px;background:var(--bg);border-radius:6px;overflow:hidden}.hb i{display:block;height:100%;background:var(--sky);border-radius:6px}.hb em{font-style:normal;font-weight:700;text-align:right}
+tr.tot td{background:var(--bg);font-weight:600}
+.chip.warn{border-color:#e0a100;background:rgba(224,161,0,.1)}
+.bolhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.bolhead h1{margin:2px 0}
+.eyebrow2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.boletim h3{margin:16px 0 8px}
+.lnk{background:none;border:0;padding:0;min-height:0;color:var(--acc);font-weight:600;text-align:left;cursor:pointer}
+@media print{body *{visibility:hidden}#boletim,#boletim *{visibility:visible}#boletim{position:absolute;left:0;top:0;width:100%;box-shadow:none;border:0}.noprint{display:none}}
 </style>
 </head>
 <body>
@@ -173,6 +201,6 @@ tr.gh td{font:600 15px Outfit,sans-serif;background:var(--bg);text-align:left}
 <main id="view"><section class="card empty">Carregando…</section></main>
 <div id="mod" class="mod" hidden></div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261202d"></script>
+<script type="module" src="app.js?v=20261202e"></script>
 </body>
 </html>
