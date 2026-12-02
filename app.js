@@ -234,42 +234,83 @@ function weeksOf(rows, n = 8) {
 const barsHTML = (weeks, val, lab) => { const mx = Math.max(1, ...weeks.map(val)); return `<div class="bars">${weeks.map(w => `<div class="bar"><span>${fdate(w.ms).slice(0, 5)}</span><i style="width:${(val(w) / mx * 100).toFixed(1)}%;${val(w) ? '' : 'background:var(--line);width:2px'}"></i><em>${lab(w)}</em></div>`).join('')}</div>`; };
 
 /* ================= painel ================= */
+const avgOf = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+const WK = ['sono', 'fadiga', 'dor', 'estresse', 'humor'];
+const deltaHTML = (d, unit, good, dec = 0) => d == null || !isFinite(d) ? '<em class="dl n">sem comparação</em>' : `<em class="dl ${Math.abs(d) < 0.5 ? 'n' : (d > 0) === good ? 'g' : 'r'}">${d > 0 ? '▲' : d < 0 ? '▼' : '•'} ${fmt(Math.abs(d), dec)}${unit}</em>`;
+function vbars(items, val, top, sub, cls) { const mx = Math.max(1, ...items.map(val)); return `<div class="vbars">${items.map(it => `<div class="vb${cls ? ' ' + cls(it) : ''}"><b>${top(it)}</b><div class="vt"><i style="height:${Math.max(val(it) ? 4 : 1, val(it) / mx * 100).toFixed(1)}%"></i></div><span>${sub(it)}</span></div>`).join('')}</div>`; }
+function ring(pct, label) { const p = pct == null ? 0 : Math.max(0, Math.min(100, pct)), C = 2 * Math.PI * 42; return `<svg class="ring" viewBox="0 0 100 100" role="img" aria-label="${label}: ${pct == null ? 'sem dados' : fmt(pct, 0) + '%'}"><circle cx="50" cy="50" r="42" class="rt"/><circle cx="50" cy="50" r="42" class="rv${p < 70 ? ' low' : ''}" stroke-dasharray="${(C * p / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/><text x="50" y="52" class="rn">${pct == null ? '–' : fmt(pct, 0) + '%'}</text><text x="50" y="68" class="rl">${label}</text></svg>`; }
+const acwrZone = r => r == null ? { c: 'n', t: 'Sem dados de carga ainda' } : r < 0.8 ? { c: 'm', t: 'Semana mais leve que o habitual' } : r <= 1.3 ? { c: 'g', t: 'Carga equilibrada' } : r <= 1.5 ? { c: 'm', t: 'Semana mais puxada que o habitual' } : { c: 'r', t: 'Carga bem acima do habitual' };
+function freqWin(a, from, to) { let P = 0, F = 0; loadsOf(a).forEach(r => { if (r.src !== 'Safor') return; const ago = daysAgo(r.date); if (ago >= from && ago < to) { if (r.p === 'P') P++; else if (r.p === 'F') F++; } }); return P + F ? P / (P + F) * 100 : null; }
+function teamWeeks(ses, n = 8) {
+  const out = []; const mon = dt(today()); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  for (let i = 0; i < n; i++) {
+    const end = new Date(mon); end.setDate(end.getDate() + 7); let tot = 0; const who = new Set(), pses = [];
+    ses.forEach(s => { const d = dt(s.date); if (d >= mon && d < end) Object.entries(s.rows || {}).forEach(([id, r]) => { if (r.p === 'P' && r.pse != null) { tot += r.pse * (r.min || s.min || 0); who.add(id); pses.push(r.pse); } }); });
+    out.push({ ms: iso(mon), avg: who.size ? tot / who.size : 0, n: who.size, pse: avgOf(pses) }); mon.setDate(mon.getDate() - 7);
+  }
+  return out.reverse();
+}
 function rPainel() {
   const cat = S.cats[S.cat], ath = catAth(S.cat), ses = catSes(S.cat);
   const M = ath.map(a => ({ a, m: metrics(a) }));
-  const s28 = ses.filter(s => daysAgo(s.date) >= 0 && daysAgo(s.date) < 28);
-  const fr = M.map(x => x.m.freq).filter(x => x != null), avgFreq = fr.length ? fr.reduce((a, b) => a + b, 0) / fr.length : null;
-  const alerts = [];
+  const s28 = ses.filter(s => daysAgo(s.date) >= 0 && daysAgo(s.date) < 28), s56 = ses.filter(s => daysAgo(s.date) >= 28 && daysAgo(s.date) < 56);
+  const avgFreq = avgOf(M.map(x => x.m.freq).filter(x => x != null)), prevFreq = avgOf(ath.map(a => freqWin(a, 28, 56)).filter(x => x != null));
+  const weeks = teamWeeks(ses), cw = weeks[weeks.length - 1], prev4 = avgOf(weeks.slice(-5, -1).map(w => w.avg).filter(x => x > 0));
+  const lastS = ses[ses.length - 1], lastPses = lastS ? Object.values(lastS.rows || {}).filter(r => r.p === 'P' && r.pse != null).map(r => r.pse) : [];
+  const well7 = Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) >= 0 && daysAgo(w.date) < 7), wellAvg = avgOf(well7.map(w => WK.reduce((x, k) => x + (w[k] || 0), 0)));
+  // atenção por atleta
+  const att = {};
+  const add = (a, lvl, txt) => { const x = att[a.id] = att[a.id] || { a, lvl: 0, r: [] }; x.lvl = Math.max(x.lvl, lvl); x.r.push(txt); };
   M.forEach(({ a, m }) => {
-    if (m.acwr != null && m.acwr > 1.5) alerts.push(`${a.name}: carga da semana ${fmt(m.acwr, 2)}× a habitual`);
-    if (m.streak >= 3) alerts.push(`${a.name}: ${m.streak} faltas seguidas`);
-    if (m.freq != null && m.freq < 70) alerts.push(`${a.name}: frequência ${fmt(m.freq, 0)}% em 28 dias`);
-    if (m.lastPse != null && m.lastPse >= 9) alerts.push(`${a.name}: PSE ${m.lastPse} no último treino`);
+    if (m.acwr != null && m.acwr > 1.5) add(a, 2, `carga ${fmt(m.acwr, 2)}× a habitual`);
+    if (m.streak >= 3) add(a, 1, `${m.streak} faltas seguidas`);
+    if (m.freq != null && m.freq < 70) add(a, 1, `frequência ${fmt(m.freq, 0)}%`);
+    if (m.lastPse != null && m.lastPse >= 9) add(a, 1, `PSE ${m.lastPse} no último treino`);
   });
-  Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) <= 2).forEach(w => { const t = ['sono', 'fadiga', 'dor', 'estresse', 'humor'].reduce((x, k) => x + (w[k] || 0), 0); if (t <= 12 || ['sono', 'fadiga', 'dor', 'estresse', 'humor'].some(k => w[k] === 1)) alerts.push(`${S.ath[w.athleteId] ? S.ath[w.athleteId].name : 'Atleta'}: bem-estar baixo em ${fdate(w.date)} (${t}/25)`); });
-  Object.values(S.inj).filter(i => i.catId === S.cat && i.status !== 'resolvida').forEach(i => alerts.push(`${S.ath[i.athleteId] ? S.ath[i.athleteId].name : 'Atleta'}: dor/lesão relatada (${i.local}, ${i.intensidade}/10)`));
-  const weeks = []; let mon = dt(today()); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
-  for (let i = 0; i < 8; i++) {
-    const end = new Date(mon); end.setDate(end.getDate() + 7); let tot = 0; const who = new Set();
-    ses.forEach(s => { const d = dt(s.date); if (d >= mon && d < end) Object.entries(s.rows || {}).forEach(([id, r]) => { if (r.p === 'P' && r.pse != null) { tot += r.pse * (r.min || s.min || 0); who.add(id); } }); });
-    weeks.push({ ms: iso(mon), avg: who.size ? tot / who.size : 0, n: who.size }); mon.setDate(mon.getDate() - 7);
-  }
-  const teamTests = ALL.map(t => { const vals = M.map(({ m }) => m.last && m.last.v[t.k]).filter(v => v != null); return { t, n: vals.length, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null }; }).filter(x => x.n >= 3);
-  const mat = { Precoce: 0, Normal: 0, Atrasado: 0 }; M.forEach(({ m }) => { if (m.d.mat) mat[m.d.mat]++; });
+  Object.values(S.well).filter(w => w.catId === S.cat && daysAgo(w.date) <= 2).forEach(w => { const a = S.ath[w.athleteId]; if (!a) return; const t = WK.reduce((x, k) => x + (w[k] || 0), 0); if (t <= 12 || WK.some(k => w[k] === 1)) add(a, 2, `bem-estar ${t}/25 em ${fdate(w.date).slice(0, 5)}`); });
+  Object.values(S.inj).filter(i => i.catId === S.cat && i.status !== 'resolvida').forEach(i => { const a = S.ath[i.athleteId]; if (a) add(a, 2, `dor: ${i.local} (${i.intensidade ?? '?'}/10)`); });
+  const attL = Object.values(att).sort((x, y) => y.lvl - x.lvl || byName(x.a, y.a));
+  const lvlOf = id => att[id] ? att[id].lvl : 0;
+  // testes da turma
+  const teamTests = ALL.map(t => { const vals = M.map(({ a, m }) => ({ a, v: m.last && m.last.v[t.k] })).filter(x => x.v != null); if (vals.length < 3) return null; const vs = vals.map(x => x.v), mn = Math.min(...vs), mx = Math.max(...vs), best = vals.slice().sort((x, y) => t.b < 0 ? x.v - y.v : y.v - x.v)[0]; return { t, n: vals.length, avg: avgOf(vs), mn, mx, best }; }).filter(Boolean);
+  const mat = { Precoce: [], Normal: [], Atrasado: [] }; M.forEach(({ a, m }) => { if (m.d.mat) mat[m.d.mat].push(a.name.split(' ')[0]); });
+  const matN = mat.Precoce.length + mat.Normal.length + mat.Atrasado.length;
+  const evalN = M.filter(({ m }) => m.last).length;
   const nts = Object.values(S.notices).filter(n => n.catId === S.cat).sort((a, b) => (b.at || 0) - (a.at || 0));
-  view.innerHTML = `<section class="card"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">${esc(cat.name)} · painel</h2><button class="sm" data-act="xlsx">Exportar Excel</button></div>
-   <div class="kpis"><div class="chip"><span>Atletas ativos</span><b>${ath.length}</b></div><div class="chip"><span>Frequência média (28 dias)</span><b>${avgFreq == null ? '–' : fmt(avgFreq, 0) + '%'}</b></div>
-   <div class="chip"><span>Treinos registrados (28 dias)</span><b>${s28.length}</b></div><div class="chip"><span>Carga média/atleta (semana)</span><b>${fmt(weeks[0].avg, 0)} u.a.</b></div><div class="chip${alerts.length ? ' warn' : ''}"><span>Alertas</span><b>${alerts.length}</b></div></div>
-   ${alerts.length ? `<h3>Alertas</h3><ul>${alerts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-   <h3>Carga semanal média por atleta (PSE × min)</h3>${barsHTML(weeks, w => w.avg, w => `${fmt(w.avg, 0)} · ${w.n} atl.`)}
-   ${mat.Precoce + mat.Normal + mat.Atrasado ? `<h3>Maturação (Mirwald)</h3><div class="kpis"><div class="chip"><span>Precoce</span><b>${mat.Precoce}</b></div><div class="chip"><span>Normal</span><b>${mat.Normal}</b></div><div class="chip"><span>Atrasado</span><b>${mat.Atrasado}</b></div></div>` : ''}
-  </section>
-  <section class="card"><h2>Atletas</h2><div class="tbl"><table><thead><tr><th>Atleta</th><th>Freq. 28d</th><th>Carga 7d</th><th>Aguda:crônica</th><th>Última PSE</th><th>Maturação</th><th>Última avaliação</th></tr></thead><tbody>
-   ${M.map(({ a, m }) => `<tr><td><button class="lnk" data-act="det" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${m.acwr > 1.5 ? 'r' : m.acwr >= 0.8 && m.acwr <= 1.3 ? 'g' : 'm'}">${fmt(m.acwr, 2)}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`).join('') || '<tr><td colspan="7">Nenhum atleta nesta categoria.</td></tr>'}
+  const rank = M.slice().sort((x, y) => lvlOf(y.a.id) - lvlOf(x.a.id) || byName(x.a, y.a));
+  const status = attL.filter(x => x.lvl === 2).length ? `${attL.filter(x => x.lvl === 2).length} atleta(s) pedem atenção hoje` : attL.length ? `${attL.length} atleta(s) para acompanhar de perto` : 'Turma sem alertas: tudo dentro do esperado';
+  view.innerHTML = `<section class="hero"><div class="hero-top"><div><span class="eyebrow">Painel da categoria · ${fdate(today())}</span><h1>${esc(cat.name)}</h1><p class="hstat ${attL.some(x => x.lvl === 2) ? 'bad' : attL.length ? 'mid' : 'ok'}">${status}</p></div><button class="sm ghost" data-act="xlsx">Exportar Excel</button></div>
+   <div class="tiles">
+    <div class="tile"><span>Atletas ativos</span><b>${ath.length}</b><em class="dl n">${evalN} com avaliação</em></div>
+    <div class="tile"><span>Frequência · 28 dias</span><b>${avgFreq == null ? '–' : fmt(avgFreq, 0) + '%'}</b>${deltaHTML(avgFreq != null && prevFreq != null ? avgFreq - prevFreq : null, ' pp vs. 28 dias antes', true)}</div>
+    <div class="tile"><span>Treinos · 28 dias</span><b>${s28.length}</b>${deltaHTML(s28.length - s56.length, ' vs. 28 dias antes', true)}</div>
+    <div class="tile"><span>Carga/atleta · semana</span><b>${fmt(cw.avg, 0)}<small> u.a.</small></b>${deltaHTML(prev4 ? (cw.avg - prev4) / prev4 * 100 : null, '% vs. média de 4 semanas', true)}</div>
+    <div class="tile"><span>PSE média · último treino</span><b>${lastPses.length ? fmt(avgOf(lastPses), 1) : '–'}</b><em class="dl n">${lastS ? fdate(lastS.date) + ' · ' + lastPses.length + ' resp.' : 'sem treino'}</em></div>
+    <div class="tile"><span>Bem-estar · 7 dias</span><b>${wellAvg == null ? '–' : fmt(wellAvg, 1) + '<small>/25</small>'}</b><em class="dl n">${well7.length} ${well7.length === 1 ? 'resposta' : 'respostas'}</em></div>
+   </div></section>
+  <section class="card"><div class="ch"><h2>Precisa de atenção</h2><span class="v ${attL.length ? 'r' : 'g'}">${attL.length}</span></div>
+   ${attL.length ? `<div class="alerts">${attL.map(x => `<button class="alert l${x.lvl}" data-act="det" data-id="${esc(x.a.id)}"><i></i><b>${esc(x.a.name)}</b><span>${esc(x.r.join(' · '))}</span></button>`).join('')}</div>` : '<p class="okbox">Nenhum alerta de carga, faltas, bem-estar ou dor. Bom trabalho.</p>'}</section>
+  <div class="two">
+   <section class="card"><div class="ch"><h2>Carga semanal da turma</h2><span class="muted">média por atleta</span></div>
+    ${vbars(weeks, w => w.avg, w => w.avg ? fmt(w.avg, 0) : '', w => `${fdate(w.ms).slice(0, 5)}${w.pse != null ? `<br><small>PSE ${fmt(w.pse, 1)}</small>` : ''}`, w => w === cw ? 'cur' : '')}
+    <p class="hint">PSE × minutos (Foster). A barra laranja é a semana atual.</p></section>
+   <section class="card"><div class="ch"><h2>Últimos treinos</h2><span class="muted">${ses.length} no total</span></div>
+    ${ses.slice(-6).reverse().map(s => { const rs = Object.values(s.rows || {}), p = rs.filter(r => r.p === 'P'), ps = p.map(r => r.pse).filter(x => x != null), pr = rs.length ? p.length / rs.length * 100 : 0;
+      return `<div class="sesrow"><div><b>${fdate(s.date).slice(0, 5)}</b><span>${esc(s.type)} · ${s.min} min</span></div><div class="meter"><i style="width:${pr.toFixed(0)}%"></i></div><em>${p.length}/${rs.length}</em><em class="pse">${ps.length ? 'PSE ' + fmt(avgOf(ps), 1) : '–'}</em></div>`; }).join('') || '<p class="muted">Nenhum treino registrado. Use a aba Chamada e PSE.</p>'}</section>
+  </div>
+  <section class="card"><div class="ch"><h2>Semáforo da turma</h2><span class="muted">toque no nome para abrir a ficha</span></div><div class="tbl"><table><thead><tr><th>Atleta</th><th>Status</th><th>Freq. 28d</th><th>Carga 7d</th><th>Aguda:crônica</th><th>Última PSE</th><th>Maturação</th><th>Última AV</th></tr></thead><tbody>
+   ${rank.map(({ a, m }) => { const l = lvlOf(a.id); return `<tr><td><button class="lnk" data-act="det" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td><span class="dot l${l}"></span>${['Ok', 'Acompanhar', 'Atenção'][l]}</td><td>${m.freq == null ? '–' : fmt(m.freq, 0) + '%'}</td><td>${fmt(m.acute, 0)}</td><td>${m.acwr == null ? '–' : `<span class="v ${m.acwr > 1.5 ? 'r' : m.acwr >= 0.8 && m.acwr <= 1.3 ? 'g' : 'm'}">${fmt(m.acwr, 2)}</span>`}</td><td>${m.lastPse ?? '–'}</td><td>${m.d.mat || '–'}</td><td>${m.last ? fdate(m.last.date) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="8">Nenhum atleta nesta categoria.</td></tr>'}
   </tbody></table></div><p class="hint">Aguda:crônica = carga dos últimos 7 dias ÷ média semanal dos últimos 28 (inclui personal). Verde 0,8–1,3; vermelho acima de 1,5.</p></section>
-  ${teamTests.length ? `<section class="card"><h2>Médias da turma (última avaliação de cada atleta)</h2><div class="kpis">${teamTests.map(x => `<div class="chip"><span>${x.t.l} (${x.t.u}) · n=${x.n}</span><b>${fmt(x.avg, x.t.d)}</b></div>`).join('')}</div></section>` : ''}
-  <section class="card"><h2>Avisos para a categoria</h2>${S.config.portal ? '' : '<p class="hint">Os avisos aparecem para atletas e pais quando o painel deles for ligado em Administração.</p>'}
-   <form id="fNotice" class="grid"><label class="full">Aviso<textarea name="text" rows="2" required placeholder="Ex.: Treino de sexta será às 16h."></textarea></label><div class="full actions"><button class="pri">Publicar aviso</button></div></form>
+  <div class="two">
+   ${matN ? `<section class="card"><div class="ch"><h2>Maturação</h2><span class="muted">${matN} atletas · Mirwald</span></div>
+    <div class="stackbar">${['Precoce', 'Normal', 'Atrasado'].map(k => mat[k].length ? `<i class="m-${k}" style="width:${(mat[k].length / matN * 100).toFixed(1)}%">${mat[k].length}</i>` : '').join('')}</div>
+    <div class="legend"><span><i class="m-Precoce"></i>Precoce</span><span><i class="m-Normal"></i>Normal</span><span><i class="m-Atrasado"></i>Atrasado</span></div>
+    ${mat.Precoce.length ? `<p class="hint"><b>Precoces:</b> ${esc(mat.Precoce.join(', '))}</p>` : ''}${mat.Atrasado.length ? `<p class="hint"><b>Atrasados:</b> ${esc(mat.Atrasado.join(', '))}. Não compare com os precoces pela idade.</p>` : ''}</section>` : ''}
+   ${teamTests.length ? `<section class="card"><div class="ch"><h2>Testes da turma</h2><span class="muted">última AV de cada atleta</span></div>
+    ${teamTests.map(x => { const span = x.mx - x.mn || 1, pos = (x.avg - x.mn) / span * 100; return `<div class="tt"><div class="tth"><b>${x.t.l}</b><span>média <strong>${fmt(x.avg, x.t.d)}</strong> ${x.t.u} · n=${x.n}</span></div><div class="range"><i style="left:${pos.toFixed(1)}%"></i></div><div class="tth sm2"><span>${fmt(x.t.b < 0 ? x.mx : x.mn, x.t.d)}</span><span>${x.t.b === 0 ? 'amplitude da turma' : `destaque: ${esc(x.best.a.name.split(' ')[0])} (${fmt(x.best.v, x.t.d)})`}</span><span>${fmt(x.t.b < 0 ? x.mn : x.mx, x.t.d)}</span></div></div>`; }).join('')}</section>` : ''}
+  </div>
+  <section class="card"><div class="ch"><h2>Avisos para a categoria</h2>${S.config.portal ? '<span class="v g">painel dos pais ligado</span>' : '<span class="v m">painel dos pais desligado</span>'}</div>
+   <form id="fNotice" class="grid"><label class="full">Novo aviso<textarea name="text" rows="2" required placeholder="Ex.: Treino de sexta será às 16h."></textarea></label><div class="full actions"><button class="pri">Publicar aviso</button></div></form>
    ${nts.map(n => `<div class="row"><div><b>${fdate(n.date)}</b> <span>${esc(n.by || '')}</span><br>${esc(n.text)}</div><button class="sm danger" data-act="delNotice" data-id="${esc(n.id)}">Excluir</button></div>`).join('')}</section>
   ${S.detail && S.ath[S.detail] ? detailCard(S.ath[S.detail]) : ''}`;
 }
@@ -283,6 +324,7 @@ function detailCard(a) {
    ${ee ? `<form id="fEvEdit" class="actions card" style="margin:10px 0"><b>Avaliação de ${fdate(ee.date)}</b><label>Nova data<input type="date" name="date" value="${ee.date}" required></label><button class="pri">Salvar data</button><button type="button" class="danger" data-act="evDel" data-id="${esc(ee.id)}">Excluir esta avaliação</button><button type="button" data-act="evEdit" data-id="">Cancelar</button></form>` : ''}
    ${ev.length ? `<div class="tbl"><table><thead><tr><th>Teste</th>${ev.map((e, i) => `<th>AV${i + 1}<br>${fdate(e.date)}${canEdit ? `<br><button class="lnk" data-act="evEdit" data-id="${esc(e.id)}">editar</button>` : ''}</th>`).join('')}</tr></thead><tbody>${keys.map(t => `<tr><td>${t.l} <small class="muted">${t.u}</small></td>${ev.map(e => `<td>${fmt(e.v[t.k], t.d)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sem avaliações.</p>'}
    ${inj.length ? `<h3>Dor e lesão relatadas</h3>${inj.map(i => `<div class="row"><div><b>${fdate(i.date)} · ${esc(i.local)} · ${i.intensidade}/10</b><br><span>${esc(i.obs || '')}</span></div>${i.status !== 'resolvida' ? `<button class="sm" data-act="injOk" data-id="${esc(i.id)}">Marcar resolvida</button>` : '<span class="v g">Resolvida</span>'}</div>`).join('')}` : ''}
+   <h3>Carga semanal</h3>${vbars(weeksOf(loadsOf(a)).reverse(), w => w.sum, w => w.sum ? fmt(w.sum, 0) : '', w => fdate(w.ms).slice(0, 5), null)}
    <div id="healthBox"></div>
    ${a.obs ? `<p class="hint">${esc(a.obs)}</p>` : ''}</section>`;
 }
@@ -616,27 +658,36 @@ async function syncPortal(ids) {
   if (n) { try { await b.commit(); } catch (e) { console.error(e); } }
 }
 async function portalView() {
-  const me = S.me, ids = me.athletes || [];
-  if (!S.config.portal) { view.innerHTML = `<section class="card"><h2>Olá, ${esc((me.name || '').split(' ')[0])}!</h2><p>O seu painel com presença, carga e evolução nos testes ainda não foi liberado. Assim que o Marcio liberar, ele aparece aqui.</p><p class="muted">Acesso: ${ROLE[me.role]}</p></section>`; return; }
+  const me = S.me, ids = me.athletes || [], first = esc((me.name || '').split(' ')[0]);
+  if (!S.config.portal) { view.innerHTML = `<section class="hero"><span class="eyebrow">MP Performance</span><h1>Olá, ${first}!</h1><p class="hstat mid">Seu painel com presença, carga e evolução nos testes ainda não foi liberado. Assim que o Marcio liberar, ele aparece aqui.</p></section>`; return; }
   S.pv = ids.includes(S.pv) ? S.pv : ids[0];
   if (!S.pv) { view.innerHTML = `<section class="card"><p>Nenhum atleta vinculado a esta conta. Fale com o Marcio.</p></section>`; return; }
-  let P = null, H = null, notes = [];
+  let P = null, H = null;
   try { const s = await getDoc(doc(db, 'portal', S.pv)); P = s.exists() ? s.data() : null; } catch (e) { }
   if (me.role === 'pai') { try { const s = await getDoc(doc(db, 'health', S.pv)); H = s.exists() ? s.data() : null; } catch (e) { } }
   if (!S.portalNotes) { S.portalNotes = {}; (me.cats || []).forEach(c => S.unsub.push(onSnapshot(query(collection(db, 'notices'), where('catId', '==', c)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') delete S.portalNotes[ch.doc.id]; else S.portalNotes[ch.doc.id] = ch.doc.data(); }); const nb = $('#pNotes'); if (nb) nb.innerHTML = notesHTML(); }, () => {}))); }
-  const wk = P && P.weeks ? P.weeks : [], mx = Math.max(1, ...wk.map(x => x.sum));
-  const scale = (n, l) => `<label>${l}<select name="${n}">${[5, 4, 3, 2, 1].map(v => `<option value="${v}"${v === 3 ? ' selected' : ''}>${v}${v === 5 ? ' · ótimo' : v === 1 ? ' · péssimo' : ''}</option>`).join('')}</select></label>`;
-  view.innerHTML = `<section class="card"><h2>${esc(P ? P.name : 'Meu painel')}</h2>${ids.length > 1 ? `<select id="pvSel">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${i === S.pv && P ? esc(P.name) : 'Atleta ' + (n + 1)}</option>`).join('')}</select>` : ''}
-   ${P ? `<div class="kpis"><div class="chip"><span>Frequência (28 dias)</span><b>${P.freq == null ? '–' : fmt(P.freq, 0) + '%'}</b></div><div class="chip"><span>Presenças / faltas</span><b>${P.P} / ${P.F}</b></div><div class="chip"><span>Carga da semana</span><b>${fmt(P.acute, 0)}</b></div>${P.mat ? `<div class="chip"><span>Maturação</span><b>${esc(P.mat)}</b></div>` : ''}</div>
-   <h3>Carga semanal</h3><div class="bars">${wk.map(w => `<div class="bar"><span>${fdate(w.ms).slice(0, 5)}</span><i style="width:${(w.sum / mx * 100).toFixed(1)}%;${w.sum ? '' : 'background:var(--line);width:2px'}"></i><em>${fmt(w.sum, 0)}</em></div>`).join('')}</div>
-   <h3>Meus testes</h3><div class="tbl"><table><thead><tr><th>Teste</th><th>Último</th><th>Anterior</th><th>Média da turma</th><th>Comparação</th></tr></thead><tbody>${(P.tests || []).map(t => `<tr><td>${esc(t.l)} <small class="muted">${esc(t.u)}</small></td><td>${fmt(t.val, t.d)}</td><td>${fmt(t.prev, t.d)}</td><td>${fmt(t.avg, t.d)}</td><td>${t.b === 0 || t.pct == null ? '–' : `<span class="v ${t.pct >= 50 ? 'g' : 'm'}">${t.pct >= 50 ? 'Acima da média' : 'Abaixo da média'} · melhor que ${t.pct}%</span>`}</td></tr>`).join('')}</tbody></table></div>
-   <p class="hint">Atualizado em ${fdate(iso(new Date(P.updatedAt)))}.</p>` : '<p class="muted">Ainda não há dados.</p>'}</section>
-  <section class="card"><h2>Avisos</h2><div id="pNotes">${notesHTML()}</div></section>
-  <section class="card"><h2>Como você está hoje?</h2><form id="fWell" class="grid">${scale('sono', 'Sono')}${scale('fadiga', 'Disposição (sem cansaço)')}${scale('dor', 'Corpo sem dor muscular')}${scale('estresse', 'Tranquilidade (sem estresse)')}${scale('humor', 'Humor')}<div class="full actions"><button class="pri">Enviar</button></div></form><p class="hint">5 = ótimo, 1 = péssimo. Responda antes do treino.</p></section>
-  <section class="card"><h2>Sentiu dor ou se machucou?</h2><form id="fInj" class="grid"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></section>
-  ${me.role === 'pai' ? `<section class="card"><h2>Ficha de saúde</h2><form id="fHealth" class="grid"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></section>` : ''}`;
+  const wk = P && P.weeks ? P.weeks.slice().reverse() : [], z = acwrZone(P && P.acwr), pai = me.role === 'pai';
+  const tests = P ? (P.tests || []) : [], up = tests.filter(t => t.prev != null && t.b !== 0 && (t.val - t.prev) * t.b > 0).length, above = tests.filter(t => t.pct != null && t.b !== 0 && t.pct >= 50).length;
+  const rate = (n, l, lo, hi) => `<div class="rate"><span>${l}</span><div class="rbtn">${[1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="${n}" value="${v}"${v === 3 ? ' checked' : ''}><i>${v}</i></label>`).join('')}</div><small><span>${lo}</span><span>${hi}</span></small></div>`;
+  view.innerHTML = `<section class="hero"><div class="hero-top"><div><span class="eyebrow">${pai ? 'Painel do responsável' : 'Meu painel'}${P && P.updatedAt ? ' · atualizado em ' + fdate(iso(new Date(P.updatedAt))) : ''}</span><h1>${esc(P ? P.name : 'Meu painel')}</h1>${ids.length > 1 ? `<select id="pvSel" aria-label="Atleta">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${i === S.pv && P ? esc(P.name) : 'Atleta ' + (n + 1)}</option>`).join('')}</select>` : ''}
+    ${P ? `<p class="hstat ${z.c === 'g' ? 'ok' : z.c === 'r' ? 'bad' : 'mid'}">${z.t}${tests.length ? ` · ${up} teste(s) melhoraram desde a última avaliação` : ''}</p>` : ''}</div>${P ? ring(P.freq, 'presença') : ''}</div>
+   ${P ? `<div class="tiles"><div class="tile"><span>Presenças · 28 dias</span><b>${P.P ?? 0}</b><em class="dl n">${P.F ?? 0} falta(s)${P.J ? ' · ' + P.J + ' justificada(s)' : ''}</em></div>
+    <div class="tile"><span>Carga da semana</span><b>${fmt(P.acute, 0)}<small> u.a.</small></b><em class="dl ${z.c}">${P.acwr == null ? 'sem histórico' : fmt(P.acwr, 2) + '× o habitual'}</em></div>
+    <div class="tile"><span>Testes acima da média</span><b>${above}<small>/${tests.filter(t => t.b !== 0 && t.pct != null).length}</small></b><em class="dl n">comparado à turma</em></div>
+    ${P.mat ? `<div class="tile"><span>Maturação</span><b>${esc(P.mat)}</b><em class="dl n">${P.apvc != null ? 'pico de crescimento ~' + fmt(P.apvc, 1) + ' anos' : ''}</em></div>` : ''}</div>` : '<p class="hstat mid">Ainda não há dados. Eles aparecem depois do primeiro treino ou avaliação.</p>'}</section>
+  ${P ? `<section class="card"><div class="ch"><h2>Carga semanal</h2><span class="muted">PSE × minutos</span></div>${vbars(wk, w => w.sum, w => w.sum ? fmt(w.sum, 0) : '', w => fdate(w.ms).slice(0, 5), (w) => w === wk[wk.length - 1] ? 'cur' : '')}
+    <p class="hint">Cada barra é uma semana (segunda a domingo). Subidas muito bruscas aumentam o risco de lesão: o preparador acompanha isso.</p></section>
+   <section class="card"><div class="ch"><h2>${pai ? 'Testes do atleta' : 'Meus testes'}</h2><span class="muted">vs. última avaliação e vs. turma</span></div>
+    ${tests.length ? `<div class="tcards">${tests.map(t => { const d = t.prev != null ? t.val - t.prev : null, good = d != null && t.b !== 0 && d * t.b > 0, bad = d != null && t.b !== 0 && d * t.b < 0;
+      return `<div class="tcard"><span>${esc(t.l)}</span><b>${fmt(t.val, t.d)} <small>${esc(t.u)}</small></b>${d == null ? '<em class="dl n">primeira avaliação</em>' : `<em class="dl ${t.b === 0 ? 'n' : good ? 'g' : bad ? 'r' : 'n'}">${d > 0 ? '▲' : d < 0 ? '▼' : '•'} ${fmt(Math.abs(d), t.d)} ${esc(t.u)} vs. anterior</em>`}
+       ${t.pct != null && t.b !== 0 ? `<div class="pbar"><i style="width:${t.pct}%"></i><s style="left:50%"></s></div><small class="pl">Melhor que ${t.pct}% da turma</small>` : t.avg != null ? `<small class="pl">Média da turma: ${fmt(t.avg, t.d)}</small>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Sem avaliações ainda.</p>'}</section>` : ''}
+  <section class="card"><div class="ch"><h2>Avisos</h2></div><div id="pNotes">${notesHTML()}</div></section>
+  <section class="card"><div class="ch"><h2>Como ${pai ? 'o atleta está' : 'você está'} hoje?</h2><span class="muted">antes do treino</span></div>
+   <form id="fWell" class="wform">${rate('sono', 'Sono', 'dormi mal', 'dormi muito bem')}${rate('fadiga', 'Disposição', 'muito cansado', 'cheio de energia')}${rate('dor', 'Dor muscular', 'muita dor', 'sem dor')}${rate('estresse', 'Tranquilidade', 'muito estressado', 'tranquilo')}${rate('humor', 'Humor', 'péssimo', 'ótimo')}<div class="actions"><button class="pri">Enviar</button></div></form></section>
+  <section class="card"><div class="ch"><h2>Sentiu dor ou se machucou?</h2></div><form id="fInj" class="grid"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></section>
+  ${pai ? `<section class="card"><div class="ch"><h2>Ficha de saúde</h2>${H ? `<span class="v g">preenchida em ${fdate(H.date)}</span>` : '<span class="v m">pendente</span>'}</div><form id="fHealth" class="grid"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></section>` : ''}`;
 }
-function notesHTML() { const n = Object.values(S.portalNotes || {}).sort((a, b) => (b.at || 0) - (a.at || 0)); return n.length ? n.map(x => `<div class="row"><div><b>${fdate(x.date)}</b><br>${esc(x.text)}</div></div>`).join('') : '<p class="muted">Nenhum aviso.</p>'; }
+function notesHTML() { const n = Object.values(S.portalNotes || {}).sort((a, b) => (b.at || 0) - (a.at || 0)); return n.length ? n.map(x => `<div class="notice"><b>${fdate(x.date)}</b><p>${esc(x.text)}</p></div>`).join('') : '<p class="muted">Nenhum aviso.</p>'; }
 
 /* ================= administração ================= */
 const CODE = () => Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
