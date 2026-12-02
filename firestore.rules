@@ -1,8 +1,9 @@
 rules_version = '2';
-// MP Performance — regras de acesso do Firestore.
+// MP Performance — regras de acesso do Firestore (versão reforçada, 01/12/2026).
 // Cole este conteúdo em: Firebase › Firestore Database › Regras › Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ---------- quem é o usuário ----------
     function signed() { return request.auth != null; }
     function uref() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function hasMe() { return signed() && exists(uref()); }
@@ -11,48 +12,56 @@ service cloud.firestore {
     function isProf() { return hasMe() && me().role == 'prof'; }
     function profOf(cat) { return isProf() && cat in me().cats; }
     function linked(ath) { return hasMe() && (me().role == 'atleta' || me().role == 'pai') && ath in me().athletes; }
-    function athCat(ath) { return get(/databases/$(database)/documents/athletes/$(ath)).data.catId; }
-    function setupRef() { return /databases/$(database)/documents/meta/setup; }
+    function isPai(ath) { return linked(ath) && me().role == 'pai'; }
 
+    // ---------- validações ----------
+    function setupRef() { return /databases/$(database)/documents/meta/setup; }
+    function athRef(ath) { return /databases/$(database)/documents/athletes/$(ath); }
+    function athCat(ath) { return get(athRef(ath)).data.catId; }
+    // A categoria gravada tem que ser a categoria real do atleta (impede gravar em atleta de outra turma).
+    function catMatches(d) { return d.athleteId is string && exists(athRef(d.athleteId)) && d.catId == athCat(d.athleteId); }
+    function str(v, n) { return v is string && v.size() <= n; }
+    function optStr(d, k, n) { return !(k in d) || str(d[k], n); }
+    function score(v) { return v is int && v >= 1 && v <= 5; }
+    function mine(d) { return d.by == request.auth.uid; }
+
+    // ---------- configuração ----------
     // Configuração inicial: só a primeira conta vira moderador.
     match /meta/setup {
       allow get: if true;
       allow create: if signed() && !exists(setupRef())
+        && request.resource.data.keys().hasOnly(['by', 'at'])
         && request.resource.data.by == request.auth.uid
         && getAfter(uref()).data.role == 'mod';
     }
-
     // Configurações gerais (ex.: painel de atletas e pais ligado/desligado).
     match /meta/config {
       allow read: if hasMe();
       allow write: if isMod();
     }
 
-    // Área Personal: sessões individuais e retorno de lesão (só moderador).
-    match /psessions/{id} {
-      allow read, write: if isMod();
-    }
-    match /rehab/{id} {
-      allow read, write: if isMod();
-    }
-
+    // ---------- usuários e convites ----------
     match /users/{uid} {
       allow get: if isMod() || (signed() && request.auth.uid == uid);
       allow list: if isMod();
-      allow create: if signed() && request.auth.uid == uid && (
-        (request.resource.data.role == 'mod' && !exists(setupRef())
-          && getAfter(setupRef()).data.by == uid)
-        || inviteOk(request.resource.data, uid));
+      allow create: if signed() && request.auth.uid == uid
+        && str(request.resource.data.name, 120) && str(request.resource.data.email, 200)
+        && (
+          (request.resource.data.role == 'mod' && !exists(setupRef())
+            && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'cats', 'athletes', 'createdAt'])
+            && getAfter(setupRef()).data.by == uid)
+          || (request.resource.data.keys().hasOnly(['name', 'email', 'role', 'cats', 'athletes', 'invite', 'consent', 'createdAt'])
+            && inviteOk(request.resource.data, uid))
+        );
       allow update, delete: if isMod();
     }
     function inviteOk(d, uid) {
       let ir = /databases/$(database)/documents/invites/$(d.invite);
       let inv = get(ir).data;
-      return inv.used == false && d.role == inv.role && d.role != 'mod'
+      return inv.used == false && d.role == inv.role && d.role in ['prof', 'atleta', 'pai']
         && d.cats == inv.cats && d.athletes == inv.athletes
         && getAfter(ir).data.usedBy == uid;
     }
-
     match /invites/{code} {
       allow get: if signed();
       allow list, create, delete: if isMod();
@@ -62,62 +71,81 @@ service cloud.firestore {
         && getAfter(uref()).data.invite == code);
     }
 
+    // ---------- cadastro ----------
     match /cats/{id} {
       allow read: if hasMe();
       allow write: if isMod();
     }
-
     match /athletes/{id} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(id);
       allow write: if isMod();
     }
 
+    // ---------- área Personal (só moderador) ----------
+    match /psessions/{id} { allow read, write: if isMod(); }
+    match /rehab/{id} { allow read, write: if isMod(); }
+
+    // ---------- avaliações e treinos ----------
     match /evals/{id} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
-      allow create: if isMod() || profOf(request.resource.data.catId);
-      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow create: if isMod() || (profOf(request.resource.data.catId) && catMatches(request.resource.data));
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId) && catMatches(request.resource.data));
       allow delete: if isMod() || profOf(resource.data.catId);
     }
-
     match /sessions/{id} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats);
-      allow create: if isMod() || profOf(request.resource.data.catId);
-      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow create: if isMod() || (profOf(request.resource.data.catId) && request.resource.data.rows is map);
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId) && request.resource.data.rows is map);
       allow delete: if isMod() || profOf(resource.data.catId);
     }
 
-    // Fase 2: resumo por atleta (presença, carga, evolução vs média da turma) para atletas e pais.
+    // ---------- painel de atletas e pais ----------
+    // Resumo por atleta (presença, carga, evolução vs média da turma).
     match /portal/{ath} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(ath);
-      allow create, update: if isMod() || profOf(request.resource.data.catId);
+      allow create, update: if isMod() || (profOf(request.resource.data.catId) && exists(athRef(ath)) && request.resource.data.catId == athCat(ath));
       allow delete: if isMod();
     }
-
-    // Fase 2: ficha de saúde (pais preenchem; professor da categoria lê).
+    // Ficha de saúde: pais preenchem; professor da categoria lê.
     match /health/{ath} {
-      allow read: if isMod() || profOf(athCat(ath)) || linked(ath);
-      allow write: if isMod() || (linked(ath) && me().role == 'pai');
+      allow read: if isMod() || (isProf() && exists(athRef(ath)) && athCat(ath) in me().cats) || linked(ath);
+      allow write: if isMod() || (isPai(ath)
+        && request.resource.data.keys().hasOnly(['lesoes', 'condicoes', 'remedios', 'emerg', 'date', 'by'])
+        && optStr(request.resource.data, 'lesoes', 1000) && optStr(request.resource.data, 'condicoes', 1000)
+        && optStr(request.resource.data, 'remedios', 500) && optStr(request.resource.data, 'emerg', 200)
+        && mine(request.resource.data));
     }
-
-    // Fase 2: bem-estar pré-treino e registro de dor/lesão.
+    // Bem-estar pré-treino.
     match /wellness/{id} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
-      allow create: if isMod() || linked(request.resource.data.athleteId) || profOf(request.resource.data.catId);
-      allow update: if isMod() || (linked(resource.data.athleteId) && linked(request.resource.data.athleteId));
+      allow create: if isMod() || (profOf(request.resource.data.catId) && catMatches(request.resource.data))
+        || (linked(request.resource.data.athleteId) && wellOk(request.resource.data));
+      allow update: if isMod() || (linked(resource.data.athleteId) && linked(request.resource.data.athleteId) && wellOk(request.resource.data));
       allow delete: if isMod();
     }
+    function wellOk(d) {
+      return catMatches(d) && mine(d)
+        && d.keys().hasOnly(['athleteId', 'catId', 'date', 'sono', 'fadiga', 'dor', 'estresse', 'humor', 'by', 'at'])
+        && score(d.sono) && score(d.fadiga) && score(d.dor) && score(d.estresse) && score(d.humor) && str(d.date, 10);
+    }
+    // Dor e lesão.
     match /injuries/{id} {
       allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
-      allow create: if isMod() || profOf(request.resource.data.catId) || linked(request.resource.data.athleteId);
-      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId));
+      allow create: if isMod() || (profOf(request.resource.data.catId) && catMatches(request.resource.data))
+        || (linked(request.resource.data.athleteId) && catMatches(request.resource.data) && mine(request.resource.data)
+          && request.resource.data.keys().hasOnly(['athleteId', 'catId', 'date', 'local', 'intensidade', 'obs', 'status', 'by', 'at'])
+          && str(request.resource.data.local, 120) && optStr(request.resource.data, 'obs', 1000)
+          && request.resource.data.status == 'aberta'
+          && (request.resource.data.intensidade == null || (request.resource.data.intensidade is number && request.resource.data.intensidade >= 0 && request.resource.data.intensidade <= 10)));
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId) && catMatches(request.resource.data));
       allow delete: if isMod();
     }
-
-    // Fase 2: avisos para a categoria.
+    // Avisos para a categoria.
     match /notices/{id} {
       allow read: if isMod() || (hasMe() && resource.data.catId in me().cats);
-      allow create: if isMod() || profOf(request.resource.data.catId);
-      allow update, delete: if isMod() || profOf(resource.data.catId);
+      allow create: if isMod() || (profOf(request.resource.data.catId) && str(request.resource.data.text, 2000));
+      allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId) && str(request.resource.data.text, 2000));
+      allow delete: if isMod() || profOf(resource.data.catId);
     }
   }
 }

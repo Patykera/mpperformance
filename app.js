@@ -135,10 +135,10 @@ async function authView(mode) {
   mode = mode || (setup ? 'login' : 'setup');
   const f = (n, l, t = 'text', x = '') => `<label>${l}<input name="${n}" type="${t}" required ${x}></label>`;
   view.innerHTML = `<section class="card auth">
-   ${mode === 'setup' ? `<h2>Configuração inicial</h2><p class="muted">Crie a conta do moderador. Só a primeira conta criada vira moderador.</p><form id="fSetup" class="grid">${f('name', 'Seu nome')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha (mín. 6)', 'password', 'minlength="6" autocomplete="new-password"')}<button class="pri full">Criar moderador</button></form>` : ''}
+   ${mode === 'setup' ? `<h2>Configuração inicial</h2><p class="muted">Crie a conta do moderador. Só a primeira conta criada vira moderador.</p><form id="fSetup" class="grid">${f('name', 'Seu nome')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar moderador</button></form>` : ''}
    ${mode === 'login' ? `<h2>Entrar</h2><form id="fLogin" class="grid">${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha', 'password', 'autocomplete="current-password"')}<button class="pri full">Entrar</button></form>
      <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="invite">Tenho um código de convite</button><button data-act="reset">Esqueci a senha</button></div>` : ''}
-   ${mode === 'invite' ? `<h2>Criar conta com convite</h2><form id="fInvite" class="grid">${f('code', 'Código do convite', 'text', 'autocapitalize="characters"')}${f('name', 'Nome completo')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 6)', 'password', 'minlength="6" autocomplete="new-password"')}
+   ${mode === 'invite' ? `<h2>Criar conta com convite</h2><form id="fInvite" class="grid">${f('code', 'Código do convite', 'text', 'autocapitalize="characters"')}${f('name', 'Nome completo')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}
      <label class="full" style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="lgpd" required style="width:auto;min-height:0;margin-top:4px">Autorizo o uso dos dados de treino e avaliação para acompanhamento esportivo, conforme a LGPD. Para atletas menores, o responsável autoriza.</label>
      <button class="pri full">Criar conta</button></form><div class="actions" style="margin-top:12px"><button data-act="auth" data-m="login">Já tenho conta</button></div>` : ''}
   </section>`;
@@ -146,9 +146,9 @@ async function authView(mode) {
 async function doSetup(d) {
   S.signingUp = true;
   try {
-    const c = await createUserWithEmailAndPassword(auth, d.email.trim(), d.pass);
+    const c = await createUserWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass);
     const b = writeBatch(db);
-    b.set(doc(db, 'users', c.user.uid), { name: d.name.trim(), email: d.email.trim(), role: 'mod', cats: [], athletes: [], createdAt: Date.now() });
+    b.set(doc(db, 'users', c.user.uid), { name: d.name.trim(), email: d.email.trim().toLowerCase(), role: 'mod', cats: [], athletes: [], createdAt: Date.now() });
     b.set(doc(db, 'meta', 'setup'), { by: c.user.uid, at: Date.now() });
     await b.commit(); S.user = c.user; S.signingUp = false; await loadMe(); toast('Moderador criado. Bem-vindo!');
   } catch (e) { S.signingUp = false; toast(errMsg(e)); }
@@ -156,11 +156,11 @@ async function doSetup(d) {
 async function doInvite(d) {
   const code = d.code.trim().toUpperCase(); S.signingUp = true; let cred = null;
   try {
-    cred = await createUserWithEmailAndPassword(auth, d.email.trim(), d.pass);
+    cred = await createUserWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass);
     const inv = await getDoc(doc(db, 'invites', code));
     if (!inv.exists() || inv.data().used) throw { code: 'invite/invalid' };
     const I = inv.data(), b = writeBatch(db);
-    b.set(doc(db, 'users', cred.user.uid), { name: d.name.trim(), email: d.email.trim(), role: I.role, cats: I.cats || [], athletes: I.athletes || [], invite: code, consent: Date.now(), createdAt: Date.now() });
+    b.set(doc(db, 'users', cred.user.uid), { name: d.name.trim(), email: d.email.trim().toLowerCase(), role: I.role, cats: I.cats || [], athletes: I.athletes || [], invite: code, consent: Date.now(), createdAt: Date.now() });
     b.update(doc(db, 'invites', code), { used: true, usedBy: cred.user.uid, usedAt: Date.now() });
     await b.commit(); S.user = cred.user; S.signingUp = false; await loadMe(); toast('Conta criada!');
   } catch (e) {
@@ -171,7 +171,7 @@ async function doInvite(d) {
 }
 function errMsg(e) {
   const c = e && e.code || '';
-  return ({ 'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.', 'auth/email-already-in-use': 'Este e-mail já tem conta. Use "Entrar".', 'auth/weak-password': 'Senha fraca: use pelo menos 6 caracteres.', 'auth/invalid-email': 'E-mail inválido.', 'invite/invalid': 'Código de convite inválido ou já usado.', 'permission-denied': 'Sem permissão para esta ação.', 'auth/network-request-failed': 'Sem internet.', 'auth/operation-not-allowed': 'Login por e-mail desativado no Firebase. Ative em Authentication › Método de login › E-mail/senha.', 'auth/unauthorized-domain': 'Domínio não liberado no Firebase. Adicione patykera.github.io em Authentication › Configurações › Domínios autorizados.' })[c] || 'Não foi possível concluir (' + (c || 'erro') + ').';
+  return ({ 'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'E-mail ou senha incorretos.', 'auth/email-already-in-use': 'Este e-mail já tem conta. Use "Entrar".', 'auth/weak-password': 'Senha fraca: use pelo menos 8 caracteres.', 'auth/too-many-requests': 'Muitas tentativas. Espere alguns minutos e tente de novo.', 'auth/invalid-email': 'E-mail inválido.', 'invite/invalid': 'Código de convite inválido ou já usado.', 'permission-denied': 'Sem permissão para esta ação.', 'auth/network-request-failed': 'Sem internet.', 'auth/operation-not-allowed': 'Login por e-mail desativado no Firebase. Ative em Authentication › Método de login › E-mail/senha.', 'auth/unauthorized-domain': 'Domínio não liberado no Firebase. Adicione patykera.github.io em Authentication › Configurações › Domínios autorizados.' })[c] || 'Não foi possível concluir (' + (c || 'erro') + ').';
 }
 
 /* ================= estrutura ================= */
@@ -795,7 +795,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f));
   try {
-    if (f.id === 'fLogin') await signInWithEmailAndPassword(auth, d.email.trim(), d.pass);
+    if (f.id === 'fLogin') await signInWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass);
     else if (f.id === 'fSetup') await doSetup(d);
     else if (f.id === 'fInvite') await doInvite(d);
     else if (f.id === 'fCat') { const id = d.name.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid(); if (S.cats[id]) return toast('Já existe uma categoria com esse nome.'); await setDoc(doc(db, 'cats', id), { name: d.name.trim(), order: Object.keys(S.cats).length + 1, active: true }); toast('Categoria criada.'); }
