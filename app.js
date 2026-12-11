@@ -51,6 +51,7 @@ function derive(a, ev) {
       : -9.236 + 0.0002708 * LL * SH - 0.001663 * A * LL + 0.007216 * A * SH + 0.02292 * (W / H * 100);
     r.apvc = A - r.mo; const m = a.sex === 'F' ? 12 : 14; r.mat = r.apvc < m - 1 ? 'Precoce' : r.apvc > m + 1 ? 'Atrasado' : 'Normal';
   }
+  else if (a && a.sex === 'F' && v.est && A != null && A >= 8 && A < 18) { r.mo = -7.709133 + 0.0042232 * A * v.est; r.apvc = A - r.mo; r.mat = r.apvc < 11 ? 'Precoce' : r.apvc > 13 ? 'Atrasado' : 'Normal'; r.mom = 'Moore et al. (2015), idade × estatura'; }
   const as = (x, y) => x && y ? Math.abs(x - y) / Math.max(x, y) * 100 : null;
   r.ascmj = as(v.cmjd, v.cmje); r.asdf = as(v.dfd, v.dfe); r.aspr = as(v.prd, v.pre); r.asbr = as(v.pbdc, v.pbec); r.ascx = as(v.pcxd, v.pcxe);
   const comp = bodyComp(a, v, A, r.mo); Object.assign(r, comp);
