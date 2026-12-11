@@ -694,6 +694,37 @@ function pComparar(a) {
    </tbody></table></div>
    <div class="actions" style="margin-top:14px"><button class="pri" data-act="pReport">Baixar relatório (abre e vira PDF)</button><button data-act="pSum">Copiar resumo para WhatsApp</button></div></section>`;
 }
+
+/* Mapa corporal (perímetros e dobras) para o relatório */
+function bodyMap(v, pv, d) {
+  const has = k => v[k] != null, pk = ['ppei', 'ptor', 'pbdr', 'pbdc', 'pber', 'pbec', 'pcin', 'pqua', 'pcxd', 'pcxe', 'ppad', 'ppae'], sk = SK;
+  if (!pk.some(has) && !sk.some(has)) return '';
+  const CX = 832, TY = 28, K = 0.8, P = (x, y) => [CX + x * K, TY + y * K], pt = (x, y) => P(x, y).map(n => n.toFixed(1)).join(','), g = x => (x * K).toFixed(1);
+  const FILL = '#CADCEE', NAVY = '#14213D', SKY = '#2E8BC9', COR = '#E07A5F', SOFT = '#4A5568', o = [];
+  [-1, 1].forEach(s => {
+    o.push(`<polyline points="${pt(112 * s, 168)} ${pt(140 * s, 305)}" stroke="${FILL}" stroke-width="${g(44)}" stroke-linecap="round" fill="none"/><polyline points="${pt(140 * s, 305)} ${pt(158 * s, 430)}" stroke="${FILL}" stroke-width="${g(36)}" stroke-linecap="round" fill="none"/>`);
+    const [hx, hy] = P(162 * s, 455); o.push(`<circle cx="${hx}" cy="${hy}" r="${g(22)}" fill="${FILL}"/>`);
+    o.push(`<polyline points="${pt(52 * s, 440)} ${pt(58 * s, 600)}" stroke="${FILL}" stroke-width="${g(84)}" stroke-linecap="round" fill="none"/><polyline points="${pt(58 * s, 600)} ${pt(56 * s, 735)}" stroke="${FILL}" stroke-width="${g(56)}" stroke-linecap="round" fill="none"/>`);
+    const [fx, fy] = P(64 * s, 752); o.push(`<ellipse cx="${fx}" cy="${fy}" rx="${g(34)}" ry="${g(13)}" fill="${FILL}"/>`);
+  });
+  const Q = (a, b) => pt(a, b).replace(',', ' ');
+  o.push(`<path d="M ${Q(-30, 138)} L ${Q(-100, 152)} Q ${Q(-126, 160)} ${Q(-118, 200)} L ${Q(-100, 240)} Q ${Q(-78, 300)} ${Q(-76, 330)} Q ${Q(-80, 370)} ${Q(-108, 410)} Q ${Q(-112, 450)} ${Q(-60, 462)} L ${Q(60, 462)} Q ${Q(112, 450)} ${Q(108, 410)} Q ${Q(80, 370)} ${Q(76, 330)} Q ${Q(78, 300)} ${Q(100, 240)} L ${Q(118, 200)} Q ${Q(126, 160)} ${Q(100, 152)} L ${Q(30, 138)} Z" fill="${FILL}"/>`);
+  { const [nx, ny] = P(-18, 100), [hx, hy] = P(0, 60); o.push(`<rect x="${nx}" y="${ny}" width="${g(36)}" height="${g(48)}" fill="${FILL}"/><ellipse cx="${hx}" cy="${hy}" rx="${g(38)}" ry="${g(46)}" fill="${FILL}"/>`); }
+  const tape = (x0, x1, y) => { const [a, b] = P(x0, y), [c] = P(x1, y); o.push(`<line x1="${a}" y1="${b}" x2="${c}" y2="${b}" stroke="${SKY}" stroke-width="5" stroke-dasharray="10 6" stroke-linecap="round"/>`); };
+  const val = (ks, u, dd) => ks.map(k => v[k] != null ? fmt(v[k], dd) + (pv && pv[k] != null && pv[k] !== v[k] ? ` (${sg(v[k] - pv[k])}${fmt(Math.abs(v[k] - pv[k]), dd)})` : '') : '–').join(' | ') + ' ' + u;
+  const lab = (x, y, an, t, vv) => `<text x="${x}" y="${y - 8}" font-size="26" text-anchor="${an}" fill="${SOFT}" font-family="Arial,sans-serif">${esc(t)}</text><text x="${x}" y="${y + 30}" font-size="34" font-weight="700" text-anchor="${an}" fill="${NAVY}" font-family="Arial,sans-serif">${esc(vv)}</text>`;
+  const L = [[['ppei', 'ptor'], 'Peitoral | tórax', [-104, 205], [[-104, 104, 205]], 110], [['pbdr', 'pber'], 'Braço relaxado (D | E)', [-148.5, 240], [[-148.5, -104.5, 240], [104.5, 148.5, 240]], 205], [['pbdc', 'pbec'], 'Braço contraído (D | E)', [-148.5, 250], [], 300], [['pcin'], 'Cintura', [-77, 330], [[-77, 77, 330]], 395], [['pqua'], 'Quadril', [-109, 410], [[-109, 109, 410]], 495], [['pcxd', 'pcxe'], 'Coxa (D | E)', [-97, 520], [[-97, -13, 520], [13, 97, 520]], 590], [['ppad', 'ppae'], 'Panturrilha (D | E)', [-85, 660], [[-85, -29, 660], [29, 85, 660]], 680]];
+  const R = [['dse', 'Subescapular · costas', [70, 190], 0, 110], ['dbi', 'Bíceps', [124, 236], 1, 200], ['dtr', 'Tríceps · costas', [134, 262], 0, 290], ['dpe', 'Peitoral', [52, 210], 1, 380], ['dab', 'Abdominal', [28, 345], 1, 470], ['dsi', 'Suprailíaca', [92, 378], 1, 560], ['dcx', 'Coxa', [60, 515], 1, 650]].filter(r => has(r[0]));
+  L.filter(r => r[0].some(has)).forEach(([ks, t, [px, py], tp, ly]) => { tp.forEach(x => tape(...x)); const [a, b] = P(px, py); o.push(`<polyline points="${560 + 14},${ly} ${560 + 44},${ly} ${(a - 6).toFixed(1)},${b.toFixed(1)}" fill="none" stroke="${SKY}" stroke-width="2"/>` + lab(560, ly, 'end', t, val(ks, 'cm', 1))); });
+  R.forEach(([k, t, [px, py], f, ly]) => { const [a, b] = P(px, py); o.push(`<polyline points="${1104 - 14},${ly} ${1104 - 44},${ly} ${(a + 8).toFixed(1)},${b.toFixed(1)}" fill="none" stroke="${COR}" stroke-width="2"/>` + (f ? `<circle cx="${a}" cy="${b}" r="9" fill="${COR}" stroke="#fff" stroke-width="3"/>` : `<circle cx="${a}" cy="${b}" r="8" fill="#fff" stroke="${COR}" stroke-width="4"/>`) + lab(1104, ly, 'start', t, val([k], 'mm', 1))); });
+  const bar = (t, parts) => `<div style="flex:1;min-width:240px"><div style="font-size:13px;color:#5a6b80;margin-bottom:4px">${t}</div><div style="display:flex;height:26px;border-radius:7px;overflow:hidden">${parts.map(([w, c, tx, tc]) => `<span style="width:${w}%;background:${c};color:${tc || '#fff'};font-size:12px;font-weight:700;display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden">${tx}</span>`).join('')}</div></div>`;
+  const tr = ['dse', 'dsi', 'dab'].reduce((t, k) => t + (v[k] || 0), 0), lm = ['dtr', 'dbi', 'dcx'].reduce((t, k) => t + (v[k] || 0), 0), bars = [];
+  if (d.pg != null && d.mm != null) bars.push(bar(`Composição: ${fmt(v.peso, 1)} kg`, [[100 - d.pg, '#2E8BC9', `Magra ${fmt(d.mm, 1)} kg · ${fmt(100 - d.pg, 0)}%`], [d.pg, '#E07A5F', `${fmt(d.mg, 1)} kg`]]));
+  if (tr && lm) bars.push(bar(`Gordura sob a pele: tronco × membros (${fmt(tr + lm, 1)} mm)`, [[tr / (tr + lm) * 100, '#14213D', `Tronco ${fmt(tr, 1)} mm · ${fmt(tr / (tr + lm) * 100, 0)}%`], [lm / (tr + lm) * 100, '#9CCBEB', `Membros ${fmt(lm, 1)} mm · ${fmt(lm / (tr + lm) * 100, 0)}%`, '#14213D']]));
+  return `<h2>Mapa corporal</h2><p style="font-size:13px;color:#5a6b80;margin:0">Fita tracejada = perímetro · ponto cheio = dobra na frente · ponto vazado = dobra nas costas${pv ? ' · entre parênteses, a diferença para a avaliação anterior' : ''}.</p>
+<svg viewBox="0 0 1664 730" style="width:100%;height:auto" role="img" aria-label="Mapa corporal com perímetros e dobras">${o.join('')}</svg>
+${bars.length ? `<div style="display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 4px">${bars.join('')}</div>` : ''}`;
+}
 function reportHTML(a, p) {
   const { A, B, iA, iB } = p, { out, dB, up, att } = cmpData(a, A, B), age = ageAt(a.birth, B.date);
   const col = { g: ['#e3f5e8', '#17643a'], r: ['#fde6e4', '#a3261c'], m: ['#fff4d6', '#7a5a00'], n: ['transparent', '#5a6b80'] };
@@ -703,6 +734,7 @@ function reportHTML(a, p) {
 <style>body{font:15px/1.5 Inter,Arial,sans-serif;color:#10223a;margin:0;background:#fff}.top{background:#4fb3e8;padding:22px 20px}.top h1{margin:0;font:700 26px Arial,sans-serif}.w{max-width:820px;margin:0 auto;padding:18px 20px}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.chips div{background:#f1f5f9;border-radius:10px;padding:8px 12px}.chips span{display:block;font-size:11px;color:#5a6b80}table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}td,th{padding:7px 6px;border-bottom:1px solid #dde5ee;text-align:right}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#5a6b80}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.two div{background:#f6f8fb;border-radius:12px;padding:10px 14px}h2{font-size:17px;margin:14px 0 4px}.f{color:#5a6b80;font-size:12px;margin-top:20px}.pb{margin-top:16px;padding:10px 16px;border:0;border-radius:10px;background:#ff7a1a;color:#fff;font-weight:600}@media print{.pb{display:none}.top{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <div class="top"><div class="w" style="padding:0"><div style="font-size:13px">MP Performance · Relatório de avaliação física</div><h1>${esc(a.name)}</h1><div style="font-size:14px">${esc(a.pos || '')}</div></div></div>
 <div class="w"><div class="chips"><div><span>Avaliações</span><b>AV${iA + 1} ${fdate(A.date)} → AV${iB + 1} ${fdate(B.date)}</b></div>${age != null ? `<div><span>Idade</span><b>${fmt(age, 1)} anos</b></div>` : ''}${dB.mo != null ? `<div><span>Maturação</span><b>${dB.mat}</b></div><div><span>Idade no pico de crescimento</span><b>${fmt(dB.apvc, 1)} anos</b></div>` : ''}</div>
+${bodyMap(B.v, A.id !== B.id ? A.v : null, dB)}
 <div class="two"><div><h2>Principais evoluções</h2>${li(up)}</div><div><h2>Pontos de atenção</h2>${li(att)}</div></div>
 <table><thead><tr><th>Teste</th><th>AV${iA + 1}</th><th>AV${iB + 1}</th><th>Variação</th><th>Resultado</th></tr></thead><tbody>${rows}</tbody></table>
 ${B.obs ? `<h2>Observações</h2><p>${esc(B.obs)}</p>` : ''}
