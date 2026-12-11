@@ -210,8 +210,22 @@ function shell() {
   if (staff && !tabs.find(t => t[0] === S.tab)) S.tab = 'inicio';
   tb.innerHTML = tabs.map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${k === S.tab ? 'on' : ''}">${l}</button>`).join('');
 }
+/* Link pronto de avaliação (#pe=...): abre o Personal com a avaliação preenchida; o moderador só confere e salva. */
+let PREF = null;
+try { const h = location.hash.match(/^#pe=([A-Za-z0-9_-]+)/); if (h) { const b = atob(h[1].replace(/-/g, '+').replace(/_/g, '/')); PREF = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); sessionStorage.setItem('mp-pref', JSON.stringify(PREF)); history.replaceState(null, '', location.pathname); } else { const x = sessionStorage.getItem('mp-pref'); if (x) PREF = JSON.parse(x); } } catch (e) { PREF = null; }
+async function applyPrefill() {
+  const p = PREF; PREF = null; sessionStorage.removeItem('mp-pref'); if (!p || !p.ath || !p.ath.name || !p.v) return;
+  const norm = x => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  let a = Object.values(S.ath).find(x => norm(x.name) === norm(p.ath.name));
+  if (!a) { const id = uid(), o = { name: p.ath.name, birth: p.ath.birth || null, sex: p.ath.sex === 'M' ? 'M' : 'F', catId: PCAT, pos: p.ath.pos || '', dom: p.ath.dom || 'Direita', obs: p.ath.obs || '', personal: true, active: true }; await setDoc(doc(db, 'athletes', id), o); a = S.ath[id] = { id, ...o }; }
+  else if (!a.personal) { await updateDoc(doc(db, 'athletes', a.id), { personal: true }); a.personal = true; }
+  const v = {}; Object.entries(p.v).forEach(([k, x]) => { if (BYK[k] && typeof x === 'number' && isFinite(x)) v[k] = x; });
+  S.tab = 'personal'; S.pAth = a.id; S.pSub = 'avaliar'; S.pe = { athId: a.id, evId: null, date: /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today(), v, obs: p.obs || '' }; S.dirty = true;
+  render(); toast('Avaliação de ' + a.name + ' preenchida. Confira e toque em Salvar avaliação.');
+}
 function render() {
   if (!S.me) return; note('');
+  if (PREF && S.me.role === 'mod' && Object.keys(S.ath).length) { applyPrefill().catch(e => toast(errMsg(e))); return; }
   shell();
   if (S.me.role === 'atleta' || S.me.role === 'pai') return portalView();
   if (S.tab === 'admin' && S.me.role === 'mod') return rAdmin();
