@@ -2,6 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
+import { WHO07 } from './who2007.js';
 
 /* ================= utilidades ================= */
 const $ = s => document.querySelector(s);
@@ -332,7 +333,7 @@ function rPainel() {
   S.ptab = tabs.find(t => t[0] === S.ptab) ? S.ptab : 'geral';
   const head = `<div class="subtabs ptabs">${tabs.map(([k, l]) => `<button class="${k === S.ptab ? 'on' : ''}" data-act="ptab" data-t="${k}">${l}</button>`).join('')}</div>`;
   const body = ({ geral: pGeral, semana: pSemana, carga: pCarga2, boletim: pBoletim, avaliacao: pAval })[S.ptab]();
-  view.innerHTML = head + body + (S.detail && S.ath[S.detail] && S.ptab === 'geral' ? detailCard(S.ath[S.detail]) : '');
+  view.innerHTML = (S.me.role === 'mod' && S.ptab === 'geral' ? dueCard() : '') + head + body + (S.detail && S.ath[S.detail] && S.ptab === 'geral' ? detailCard(S.ath[S.detail]) : '');
 }
 /* ---------- visão geral ---------- */
 function pGeral() {
@@ -645,6 +646,7 @@ function rPersonal() {
   view.innerHTML = `<section class="card"><div class="actions" style="justify-content:space-between"><h2 style="margin:0">Personal</h2><button class="sm" data-act="pNew">${S.pNew ? 'Fechar cadastro' : 'Novo aluno'}</button></div>
    <div class="pills" style="margin-top:12px">${list.map(x => `<button class="sm${x.id === S.pAth ? ' pri' : ''}" data-act="pSel" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('') || '<p class="muted">Nenhum aluno de personal. Cadastre um, ou marque "Também é aluno de personal" na ficha de um atleta da Safor.</p>'}</div>
    ${S.pNew ? `<form id="fPNew" class="grid" style="margin-top:14px"><label class="full">Nome<input name="name" required></label><label>Nascimento<input type="date" name="birth"></label><label>Sexo<select name="sex"><option value="M">Masculino</option><option value="F">Feminino</option></select></label><label>Esporte / objetivo<input name="pos" placeholder="Jiu-jitsu, futebol…"></label><label>Lado dominante<select name="dom"><option>Direita</option><option>Esquerda</option><option>Ambas</option></select></label><label class="full">Observações (lesões, objetivos)<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Cadastrar aluno</button></div></form>` : ''}</section>
+  ${dueCard()}
   ${a ? `<section class="card"><h2 style="margin-bottom:4px">${esc(a.name)}</h2><p class="muted">${esc([S.cats[a.catId] ? S.cats[a.catId].name + ' (Safor)' : 'Só personal', a.birth ? fmt(ageAt(a.birth, today()), 1) + ' anos' : 'sem nascimento', a.pos].filter(Boolean).join(' · '))}</p>
    <nav class="subtabs">${[['avaliar', 'Avaliar'], ['comparar', 'Comparar e relatório'], ['carga', 'Carga PSE'], ['retorno', 'Retorno de lesão']].map(([k, l]) => `<button data-act="pSub" data-s="${k}" class="${S.pSub === k ? 'on' : ''}">${l}</button>`).join('')}</nav></section>
    ${({ avaliar: pAvaliar, comparar: pComparar, carga: pCarga, retorno: pRetorno })[S.pSub](a)}` : ''}`;
@@ -695,6 +697,47 @@ function pComparar(a) {
    <div class="actions" style="margin-top:14px"><button class="pri" data-act="pReport">Baixar relatório (abre e vira PDF)</button><button data-act="pSum">Copiar resumo para WhatsApp</button></div></section>`;
 }
 
+
+/* OMS 2007 (5–19 anos): z-score, valor por z e gráfico de percentis */
+const erf = x => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+const zPct = z => 50 * (1 + erf(z / Math.SQRT2));
+const w07 = (ind, sex, mo) => { const t = WHO07[`${ind}_${sex === 'M' ? 'male' : 'female'}`], i = Math.floor(mo) - t.x0; return i < 0 || i >= t.M.length ? null : { L: t.L[i], M: t.M[i], S: t.S[i] }; };
+const z07 = (ind, sex, ageY, x) => { if (ageY == null || x == null) return null; const r = w07(ind, sex, ageY * 12); if (!r) return null; return r.L ? (Math.pow(x / r.M, r.L) - 1) / (r.L * r.S) : Math.log(x / r.M) / r.S; };
+const v07 = (ind, sex, mo, z) => { const r = w07(ind, sex, mo); return !r ? null : r.L ? r.M * Math.pow(1 + r.L * r.S * z, 1 / r.L) : r.M * Math.exp(r.S * z); };
+function whoChart(a, evs, ind, title, unit, key) {
+  const pts = evs.map(e => { const A = ageAt(a.birth, e.date), x = key === 'imc' ? (e.v.peso && e.v.est ? e.v.peso / (e.v.est / 100) ** 2 : null) : e.v.est; return { A, x, d: e.date }; }).filter(p => p.A != null && p.x != null && p.A >= 61 / 12 && p.A < 229 / 12);
+  if (!pts.length) return '';
+  const lo = Math.max(61, Math.floor(Math.min(...pts.map(p => p.A)) * 12) - 24), hi = Math.min(228, Math.ceil(Math.max(...pts.map(p => p.A)) * 12) + 24);
+  const Z = [[-1.881, 'P3'], [-1.036, 'P15'], [0, 'P50'], [1.036, 'P85'], [1.881, 'P97']], ms = []; for (let m = lo; m <= hi; m++) ms.push(m);
+  const line = z => ms.map(m => [m, v07(ind, a.sex, m, z)]);
+  const all = Z.flatMap(([z]) => line(z).map(p => p[1])).concat(pts.map(p => p.x)), y0 = Math.min(...all) * 0.97, y1 = Math.max(...all) * 1.02;
+  const W = 760, H = 300, l = 54, r = 50, t = 16, b = 40, X = m => l + (m - lo) / (hi - lo) * (W - l - r), Y = v => t + (1 - (v - y0) / (y1 - y0)) * (H - t - b);
+  const path = z => line(z).map(([m, v], i) => `${i ? 'L' : 'M'}${X(m).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  const band = (z0, z1, c) => `<path d="${path(z1)}${line(z0).reverse().map(([m, v]) => `L${X(m).toFixed(1)},${Y(v).toFixed(1)}`).join('')}Z" fill="${c}"/>`;
+  const ticksX = []; for (let y = Math.ceil(lo / 12); y <= Math.floor(hi / 12); y++) ticksX.push(`<line x1="${X(y * 12)}" y1="${t}" x2="${X(y * 12)}" y2="${H - b}" stroke="#eef3f8"/><text x="${X(y * 12)}" y="${H - b + 18}" font-size="12" text-anchor="middle" fill="#5a6b80">${y}</text>`);
+  const last = pts[pts.length - 1], zl = z07(ind, a.sex, last.A, last.x);
+  return `<div style="flex:1;min-width:300px"><h3 style="margin:10px 0 2px;font-size:15px">${title}</h3><p style="margin:0 0 4px;font-size:13px;color:#5a6b80">Última: <b style="color:#10223a">${fmt(last.x, 1)} ${unit}</b> · percentil ${fmt(zPct(zl), 0)} (z ${sg(zl)}${fmt(Math.abs(zl), 1)})</p>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${title}: curvas de percentis da OMS">${ticksX.join('')}${band(-1.881, 1.881, '#eaf3fb')}${band(-1.036, 1.036, '#cfe4f5')}
+  ${Z.map(([z, n]) => `<path d="${path(z)}" fill="none" stroke="${z ? '#9cbfdc' : '#2e8bc9'}" stroke-width="${z ? 1.2 : 2}"/><text x="${W - r + 4}" y="${Y(v07(ind, a.sex, hi, z)) + 4}" font-size="11" fill="#5a6b80">${n}</text>`).join('')}
+  ${pts.length > 1 ? `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.A * 12)},${Y(p.x)}`).join('')}" fill="none" stroke="#14213d" stroke-width="2"/>` : ''}
+  ${pts.map(p => `<circle cx="${X(p.A * 12)}" cy="${Y(p.x)}" r="6" fill="#14213d" stroke="#fff" stroke-width="2"/>`).join('')}
+  <text x="${l - 8}" y="${t + 10}" font-size="12" text-anchor="end" fill="#5a6b80">${fmt(y1, 0)}</text><text x="${l - 8}" y="${H - b}" font-size="12" text-anchor="end" fill="#5a6b80">${fmt(y0, 0)}</text><text x="${(W - r + l) / 2}" y="${H - 4}" font-size="12" text-anchor="middle" fill="#5a6b80">idade (anos)</text></svg></div>`;
+}
+function whoBlock(a, evs) {
+  if (!a.birth || !a.sex) return '';
+  const h = whoChart(a, evs, 'lhfa', 'Estatura para a idade (OMS)', 'cm', 'est'), i = whoChart(a, evs, 'bfa', 'IMC para a idade (OMS)', 'kg/m²', 'imc');
+  return h || i ? `<h2>Crescimento – curvas da OMS</h2><div style="display:flex;gap:18px;flex-wrap:wrap">${h}${i}</div><p style="font-size:12px;color:#5a6b80;margin:2px 0 0">Faixa escura: P15–P85 · faixa clara: P3–P97 · linha azul: mediana. OMS, Growth Reference 5–19 anos (2007).</p>` : '';
+}
+function evoBlock(a, evs) {
+  const rows = evs.map(e => ({ e, d: derive(a, e) })).filter(r => r.d.pg != null || r.d.sdob != null);
+  if (rows.length < 2) return '';
+  const mini = (t, u, f, dd) => { const p = rows.map(r => ({ x: r.e.date, y: f(r) })).filter(q => q.y != null); if (p.length < 2) return ''; const W = 240, H = 120, ys = p.map(q => q.y), y0 = Math.min(...ys), y1 = Math.max(...ys), sp = y1 - y0 || 1, X = i => 20 + i / (p.length - 1) * (W - 40), Y = v => 22 + (1 - (v - y0) / sp) * (H - 50), dv = p[p.length - 1].y - p[0].y;
+    return `<div style="flex:1;min-width:200px;border:1px solid #dde5ee;border-radius:10px;padding:8px 10px"><div style="font-size:13px;color:#5a6b80">${t}</div><div style="font-weight:700;font-size:18px">${fmt(p[p.length - 1].y, dd)} ${u} <span style="font-size:13px;color:#5a6b80">(${sg(dv)}${fmt(Math.abs(dv), dd)} desde a AV1)</span></div><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><path d="${p.map((q, i) => `${i ? 'L' : 'M'}${X(i)},${Y(q.y)}`).join('')}" fill="none" stroke="#2e8bc9" stroke-width="3"/>${p.map((q, i) => `<circle cx="${X(i)}" cy="${Y(q.y)}" r="5" fill="#14213d"/><text x="${X(i)}" y="${H - 6}" font-size="11" text-anchor="middle" fill="#5a6b80">${fdate(q.x).slice(0, 5)}</text>`).join('')}</svg></div>`; };
+  const m = [mini('% de gordura', '%', r => r.d.pg, 1), mini('Massa magra', 'kg', r => r.d.mm, 1), mini('Tríceps + subescapular', 'mm', r => r.e.v.dtr != null && r.e.v.dse != null ? r.e.v.dtr + r.e.v.dse : null, 1)].join('');
+  return m ? `<h2>Evolução da composição corporal</h2><div style="display:flex;gap:12px;flex-wrap:wrap">${m}</div>` : '';
+}
+const dueList = () => personalList().map(x => { const e = athEvals(x.id), last = e.length ? e[e.length - 1].date : null, days = last ? Math.round((dt(today()) - dt(last)) / 864e5) : null; return { x, last, days }; }).filter(r => r.days == null || r.days >= 56).sort((p, q) => (q.days ?? 9999) - (p.days ?? 9999));
+const dueCard = () => { const l = dueList(); return l.length ? `<section class="card"><h2 style="margin-bottom:6px">Reavaliação do Personal</h2>${l.map(r => `<div class="row"><div><b>${esc(r.x.name)}</b><br><span>${r.last ? 'última AV ' + fdate(r.last) + ' · há ' + Math.floor(r.days / 7) + ' semanas' : 'sem avaliação'}</span></div><div class="actions"><button class="sm" data-act="goPAval" data-id="${esc(r.x.id)}">Avaliar</button></div></div>`).join('')}<p class="hint">Aparece quando passa de 8 semanas desde a última avaliação.</p></section>` : ''; };
 /* Mapa corporal (perímetros e dobras) para o relatório */
 function bodyMap(v, pv, d) {
   const has = k => v[k] != null, pk = ['ppei', 'ptor', 'pbdr', 'pbdc', 'pber', 'pbec', 'pcin', 'pqua', 'pcxd', 'pcxe', 'ppad', 'ppae'], sk = SK;
@@ -735,6 +778,8 @@ function reportHTML(a, p) {
 <div class="top"><div class="w" style="padding:0"><div style="font-size:13px">MP Performance · Relatório de avaliação física</div><h1>${esc(a.name)}</h1><div style="font-size:14px">${esc(a.pos || '')}</div></div></div>
 <div class="w"><div class="chips"><div><span>Avaliações</span><b>AV${iA + 1} ${fdate(A.date)} → AV${iB + 1} ${fdate(B.date)}</b></div>${age != null ? `<div><span>Idade</span><b>${fmt(age, 1)} anos</b></div>` : ''}${dB.mo != null ? `<div><span>Maturação</span><b>${dB.mat}</b></div><div><span>Idade no pico de crescimento</span><b>${fmt(dB.apvc, 1)} anos</b></div>` : ''}</div>
 ${bodyMap(B.v, A.id !== B.id ? A.v : null, dB)}
+${whoBlock(a, athEvals(a.id).filter(e => e.date <= B.date))}
+${evoBlock(a, athEvals(a.id).filter(e => e.date <= B.date))}
 <div class="two"><div><h2>Principais evoluções</h2>${li(up)}</div><div><h2>Pontos de atenção</h2>${li(att)}</div></div>
 <table><thead><tr><th>Teste</th><th>AV${iA + 1}</th><th>AV${iB + 1}</th><th>Variação</th><th>Resultado</th></tr></thead><tbody>${rows}</tbody></table>
 ${B.obs ? `<h2>Observações</h2><p>${esc(B.obs)}</p>` : ''}
@@ -982,6 +1027,7 @@ document.addEventListener('click', async ev => {
     else if (act === 'backup') download(`MP_Performance_backup_${today()}.json`, JSON.stringify({ app: 'mp-performance', at: new Date().toISOString(), cats: Object.values(S.cats), athletes: Object.values(S.ath), evals: Object.values(S.evals), sessions: Object.values(S.ses), psessions: Object.values(S.ps), rehab: Object.values(S.rehab), users: Object.values(S.users).map(u => ({ id: u.id, name: u.name, role: u.role, cats: u.cats, athletes: u.athletes })) }), 'application/json');
     // personal
     else if (act === 'pNew') { S.pNew = !S.pNew; rPersonal(); }
+    else if (act === 'goPAval') { if (!leave()) return; S.tab = 'personal'; ls.set('mp-tab', 'personal'); S.pAth = id; S.pSub = 'avaliar'; S.pe = null; render(); scrollTo(0, 0); }
     else if (act === 'pSel') { if (!leave()) return; S.pAth = id; ls.set('mp-path', id); S.pe = null; S.rhId = null; rPersonal(); }
     else if (act === 'pSub') { if (!leave()) return; S.pSub = b.dataset.s; rPersonal(); }
     else if (act === 'tool') { const t = BYK[b.dataset.k]; t.tool === 'angle' ? openAngle(t.k) : openVideo(t.k); }
