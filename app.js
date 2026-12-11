@@ -28,15 +28,17 @@ function download(name, data, type) { const a = document.createElement('a'); a.h
 /* ================= testes e cálculos ================= */
 const T = [
   { g: 'Antropometria', items: [{ k: 'peso', l: 'Massa corporal', u: 'kg', b: 0, d: 1 }, { k: 'est', l: 'Estatura', u: 'cm', b: 0, d: 1 }, { k: 'sent', l: 'Altura sentado', u: 'cm', b: 0, d: 1 }] },
+  { g: 'Perimetria', items: [{ k: 'pbdr', l: 'Braço D relaxado', u: 'cm', b: 0, d: 1 }, { k: 'pbdc', l: 'Braço D contraído', u: 'cm', b: 0, d: 1 }, { k: 'pber', l: 'Braço E relaxado', u: 'cm', b: 0, d: 1 }, { k: 'pbec', l: 'Braço E contraído', u: 'cm', b: 0, d: 1 }, { k: 'ppei', l: 'Peitoral', u: 'cm', b: 0, d: 1 }, { k: 'ptor', l: 'Tórax / torso', u: 'cm', b: 0, d: 1 }, { k: 'pcin', l: 'Cintura', u: 'cm', b: 0, d: 1 }, { k: 'pqua', l: 'Quadril', u: 'cm', b: 0, d: 1 }, { k: 'pcxd', l: 'Coxa D', u: 'cm', b: 0, d: 1 }, { k: 'pcxe', l: 'Coxa E', u: 'cm', b: 0, d: 1 }, { k: 'ppad', l: 'Panturrilha D', u: 'cm', b: 0, d: 1 }, { k: 'ppae', l: 'Panturrilha E', u: 'cm', b: 0, d: 1 }] },
+  { g: 'Dobras cutâneas', items: [{ k: 'dtr', l: 'Tríceps', u: 'mm', b: 0, d: 1 }, { k: 'dbi', l: 'Bíceps', u: 'mm', b: 0, d: 1 }, { k: 'dpe', l: 'Peitoral', u: 'mm', b: 0, d: 1 }, { k: 'dax', l: 'Axilar média', u: 'mm', b: 0, d: 1 }, { k: 'dse', l: 'Subescapular', u: 'mm', b: 0, d: 1 }, { k: 'dsi', l: 'Suprailíaca', u: 'mm', b: 0, d: 1 }, { k: 'dab', l: 'Abdominal', u: 'mm', b: 0, d: 1 }, { k: 'dcx', l: 'Coxa', u: 'mm', b: 0, d: 1 }, { k: 'dpa', l: 'Panturrilha', u: 'mm', b: 0, d: 1 }] },
   { g: 'Saltos', items: [{ k: 'cmj', l: 'CMJ', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'sj', l: 'SJ', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'cmjd', l: 'CMJ unip. D', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'cmje', l: 'CMJ unip. E', u: 'cm', b: 1, d: 1, tool: 'jump' }, { k: 'sh', l: 'Salto horizontal', u: 'cm', b: 1, d: 0 }] },
   { g: 'Velocidade e agilidade', items: [{ k: 's10', l: 'Sprint 10 m', u: 's', b: -1, d: 2, tool: 'time' }, { k: 's20', l: 'Sprint 20 m', u: 's', b: -1, d: 2, tool: 'time' }, { k: 'quad', l: 'Agilidade quadrado', u: 's', b: -1, d: 2, tool: 'time' }] },
   { g: 'Mobilidade e flexibilidade', items: [{ k: 'wells', l: 'Wells', u: 'cm', b: 1, d: 0 }, { k: 'dfd', l: 'Dorsiflexão D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'dfe', l: 'Dorsiflexão E', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'rid', l: 'Rot. interna quadril D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'rie', l: 'Rot. interna quadril E', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'red', l: 'Rot. externa quadril D', u: '°', b: 1, d: 0, tool: 'angle' }, { k: 'ree', l: 'Rot. externa quadril E', u: '°', b: 1, d: 0, tool: 'angle' }] },
   { g: 'Resistência', items: [{ k: 'leger', l: 'Leger estágio', u: 'est.', b: 1, d: 0 }, { k: 'vo2', l: 'VO2máx', u: 'ml/kg/min', b: 1, d: 1 }] },
   { g: 'Força', items: [{ k: 'prd', l: 'Preensão D', u: 'kg', b: 1, d: 1 }, { k: 'pre', l: 'Preensão E', u: 'kg', b: 1, d: 1 }] }
 ];
-const DER = [{ k: 'imc', l: 'IMC', u: 'kg/m²', b: 0, d: 1 }, { k: 'mo', l: 'Distância do PVC', u: 'anos', b: 0, d: 1 }, { k: 'apvc', l: 'Idade no PVC', u: 'anos', b: 0, d: 1 }, { k: 'ascmj', l: 'Assimetria CMJ unipodal', u: '%', b: -1, d: 1 }, { k: 'asdf', l: 'Assimetria dorsiflexão', u: '%', b: -1, d: 1 }, { k: 'aspr', l: 'Assimetria preensão', u: '%', b: -1, d: 1 }];
+const DER = [{ k: 'imc', l: 'IMC', u: 'kg/m²', b: 0, d: 1 }, { k: 'mo', l: 'Distância do PVC', u: 'anos', b: 0, d: 1 }, { k: 'apvc', l: 'Idade no PVC', u: 'anos', b: 0, d: 1 }, { k: 'ascmj', l: 'Assimetria CMJ unipodal', u: '%', b: -1, d: 1 }, { k: 'asdf', l: 'Assimetria dorsiflexão', u: '%', b: -1, d: 1 }, { k: 'aspr', l: 'Assimetria preensão', u: '%', b: -1, d: 1 }, { k: 'sdob', l: 'Soma das dobras', u: 'mm', b: 0, d: 1 }, { k: 'pg', l: '% de gordura', u: '%G', b: 0, d: 1 }, { k: 'mg', l: 'Massa gorda', u: 'kg', b: 0, d: 1 }, { k: 'mm', l: 'Massa magra', u: 'kg', b: 0, d: 1 }, { k: 'rce', l: 'Cintura ÷ estatura', u: '', b: 0, d: 2 }, { k: 'rcq', l: 'Cintura ÷ quadril', u: '', b: 0, d: 2 }, { k: 'asbr', l: 'Assimetria braço contraído', u: '%', b: -1, d: 1 }, { k: 'ascx', l: 'Assimetria coxa', u: '%', b: -1, d: 1 }];
 const ALL = T.flatMap(g => g.items), BYK = Object.fromEntries(ALL.map(t => [t.k, t]));
-const PRESETS = { 'Bateria Safor': ['peso', 'est', 'sent', 'wells', 'sh', 'quad', 'vo2'], 'Antropometria': ['peso', 'est', 'sent'], 'Saltos e velocidade': ['cmj', 'cmjd', 'cmje', 's10', 's20'], 'Resistência': ['leger', 'vo2'] };
+const PRESETS = { 'Bateria Safor': ['peso', 'est', 'sent', 'wells', 'sh', 'quad', 'vo2'], 'Antropometria': ['peso', 'est', 'sent'], 'Saltos e velocidade': ['cmj', 'cmjd', 'cmje', 's10', 's20'], 'Resistência': ['leger', 'vo2'], 'Composição corporal': ['peso', 'est', 'pcin', 'pqua', 'dtr', 'dse'] };
 const PSE = ['0 · Repouso', '1 · Muito, muito fácil', '2 · Fácil', '3 · Moderado', '4 · Um pouco difícil', '5 · Difícil', '6', '7 · Muito difícil', '8', '9', '10 · Máximo'];
 
 function derive(a, ev) {
@@ -49,7 +51,26 @@ function derive(a, ev) {
     r.apvc = A - r.mo; const m = a.sex === 'F' ? 12 : 14; r.mat = r.apvc < m - 1 ? 'Precoce' : r.apvc > m + 1 ? 'Atrasado' : 'Normal';
   }
   const as = (x, y) => x && y ? Math.abs(x - y) / Math.max(x, y) * 100 : null;
-  r.ascmj = as(v.cmjd, v.cmje); r.asdf = as(v.dfd, v.dfe); r.aspr = as(v.prd, v.pre);
+  r.ascmj = as(v.cmjd, v.cmje); r.asdf = as(v.dfd, v.dfe); r.aspr = as(v.prd, v.pre); r.asbr = as(v.pbdc, v.pbec); r.ascx = as(v.pcxd, v.pcxe);
+  const comp = bodyComp(a, v, A, r.mo); Object.assign(r, comp);
+  if (v.pcin && v.est) r.rce = v.pcin / v.est; if (v.pcin && v.pqua) r.rcq = v.pcin / v.pqua;
+  return r;
+}
+/* Composição corporal: Slaughter et al. (1988) de 8 a 17 anos (tríceps + subescapular); Jackson & Pollock 7 dobras + Siri a partir dos 18. */
+const SK = ['dtr', 'dbi', 'dpe', 'dax', 'dse', 'dsi', 'dab', 'dcx', 'dpa'];
+function bodyComp(a, v, A, mo) {
+  const r = {}, got = SK.filter(k => v[k] != null); if (got.length) r.sdob = got.reduce((t, k) => t + v[k], 0);
+  if (!a || A == null) return r; let pg = null;
+  if (A >= 8 && A < 18 && v.dtr != null && v.dse != null) {
+    const x = v.dtr + v.dse; r.pgm = 'Slaughter (tríceps + subescapular)';
+    if (a.sex === 'F') pg = x > 35 ? 0.546 * x + 9.7 : 1.33 * x - 0.013 * x * x - 2.5;
+    else { const c = mo == null ? 3.4 : mo < -1 ? 1.7 : mo > 1 ? 5.5 : 3.4; pg = x > 35 ? 0.783 * x + 1.6 : 1.21 * x - 0.008 * x * x - c; }
+  } else if (A >= 18 && ['dpe', 'dax', 'dtr', 'dse', 'dab', 'dsi', 'dcx'].every(k => v[k] != null)) {
+    const S7 = v.dpe + v.dax + v.dtr + v.dse + v.dab + v.dsi + v.dcx; r.pgm = 'Jackson & Pollock 7 dobras + Siri';
+    const D = a.sex === 'F' ? 1.097 - 0.00046971 * S7 + 0.00000056 * S7 * S7 - 0.00012828 * A : 1.112 - 0.00043499 * S7 + 0.00000055 * S7 * S7 - 0.00028826 * A;
+    pg = 495 / D - 450;
+  }
+  if (pg != null) { r.pg = pg; if (v.peso) { r.mg = v.peso * pg / 100; r.mm = v.peso - r.mg; } }
   return r;
 }
 const legerVO2 = (stage, age) => { if (stage == null || age == null) return null; const A = Math.min(18, Math.max(6, Math.floor(age))), V = 8 + 0.5 * stage; return 31.025 + 3.238 * V - 3.248 * A + 0.1536 * A * V; };
@@ -631,7 +652,9 @@ function calcP() {
   const a = S.ath[S.pAth], el = $('#calcP'); if (!a || !el || !S.pe) return; const r = derive(a, S.pe), c = [];
   c.push(['Idade', r.age != null ? fmt(r.age, 1) + ' anos' : 'sem nascimento']); if (r.imc) c.push(['IMC', fmt(r.imc, 1)]);
   if (r.mo != null) { c.push(['Maturação', r.mat]); c.push(['Distância do PVC', sg(r.mo) + fmt(Math.abs(r.mo), 1) + ' ano']); }
-  [['ascmj', 'Assim. CMJ'], ['asdf', 'Assim. dorsiflexão'], ['aspr', 'Assim. preensão']].forEach(([k, l]) => { if (r[k] != null) c.push([l, fmt(r[k], 1) + '%', r[k] > 10]); });
+  if (r.pg != null) { c.push(['% de gordura', fmt(r.pg, 1) + '%']); if (r.mm != null) c.push(['Massa magra', fmt(r.mm, 1) + ' kg']); }
+  if (r.rce != null) c.push(['Cintura ÷ estatura', fmt(r.rce, 2), r.rce >= 0.5]);
+  [['ascmj', 'Assim. CMJ'], ['asdf', 'Assim. dorsiflexão'], ['aspr', 'Assim. preensão'], ['asbr', 'Assim. braço'], ['ascx', 'Assim. coxa']].forEach(([k, l]) => { if (r[k] != null) c.push([l, fmt(r[k], 1) + '%', r[k] > 10]); });
   el.innerHTML = c.map(([l, v, w]) => `<div class="chip${w ? ' warn' : ''}"><span>${l}</span><b>${esc(v)}</b></div>`).join('');
 }
 function pickAB(a) { const e = athEvals(a.id); if (!e.length) return null; const c = S.cmp[a.id] || {}; if (!e.find(x => x.id === c.A)) c.A = e[0].id; if (!e.find(x => x.id === c.B)) c.B = e[e.length - 1].id; S.cmp[a.id] = c; const iA = e.findIndex(x => x.id === c.A), iB = e.findIndex(x => x.id === c.B); return { e, A: e[iA], B: e[iB], iA, iB }; }
@@ -670,7 +693,7 @@ function reportHTML(a, p) {
 <table><thead><tr><th>Teste</th><th>AV${iA + 1}</th><th>AV${iB + 1}</th><th>Variação</th><th>Resultado</th></tr></thead><tbody>${rows}</tbody></table>
 ${B.obs ? `<h2>Observações</h2><p>${esc(B.obs)}</p>` : ''}
 <button class="pb" onclick="print()">Salvar em PDF / imprimir</button>
-<p class="f">Margem considerada para "Manteve": ${fmt(S.margin, 0)}%. Maturação estimada pela equação de Mirwald (2002). Avaliador: Marcio Patyk · MP Performance.</p></div></body></html>`;
+<p class="f">Margem considerada para "Manteve": ${fmt(S.margin, 0)}%. Maturação estimada pela equação de Mirwald (2002).${dB.pgm ? ' % de gordura: ' + dB.pgm + '.' : ''} Avaliador: Marcio Patyk · MP Performance.</p></div></body></html>`;
 }
 function summaryText(a, p) {
   const { A, B, iA, iB } = p, { dB, up, att } = cmpData(a, A, B);
