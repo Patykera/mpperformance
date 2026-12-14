@@ -52,7 +52,12 @@ service cloud.firestore {
             && getAfter(setupRef()).data.by == uid)
           || (request.resource.data.keys().hasOnly(['name', 'email', 'role', 'cats', 'athletes', 'invite', 'consent', 'createdAt'])
             && inviteOk(request.resource.data, uid))
-        );
+        )
+        // Moderador aprova o pedido de acesso de um responsável (link único #pais).
+        || (isMod() && request.resource.data.role == 'pai'
+          && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'cats', 'athletes', 'consent', 'createdAt', 'via', 'rel', 'phone'])
+          && str(request.resource.data.name, 120) && str(request.resource.data.email, 200)
+          && request.resource.data.athletes is list && request.resource.data.cats is list);
       allow update, delete: if isMod();
     }
     function inviteOk(d, uid) {
@@ -61,6 +66,19 @@ service cloud.firestore {
       return inv.used == false && d.role == inv.role && d.role in ['prof', 'atleta', 'pai']
         && d.cats == inv.cats && d.athletes == inv.athletes
         && getAfter(ir).data.usedBy == uid;
+    }
+    // Pedido de acesso dos pais pelo link único: o próprio usuário pede, só o moderador lê a lista e aprova.
+    match /preq/{u} {
+      allow get: if isMod() || (signed() && request.auth.uid == u);
+      allow list: if isMod();
+      allow create, update: if isMod() || (signed() && request.auth.uid == u && reqOk(request.resource.data));
+      allow delete: if isMod() || (signed() && request.auth.uid == u);
+    }
+    function reqOk(d) {
+      return d.keys().hasOnly(['pname', 'email', 'rel', 'phone', 'ath', 'catId', 'birth', 'status', 'at', 'consent'])
+        && str(d.pname, 120) && d.email == request.auth.token.email && str(d.rel, 20) && optStr(d, 'phone', 30)
+        && str(d.ath, 120) && d.ath.size() > 2 && str(d.catId, 60) && str(d.birth, 10)
+        && d.status == 'pendente' && d.consent == true && d.at is int;
     }
     match /invites/{code} {
       allow get: if signed();
@@ -73,7 +91,7 @@ service cloud.firestore {
 
     // ---------- cadastro ----------
     match /cats/{id} {
-      allow read: if hasMe();
+      allow read: if signed();
       allow write: if isMod();
     }
     match /athletes/{id} {

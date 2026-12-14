@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, writeBatch, getDocs, connectFirestoreEmulator } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
 import { WHO07 } from './who2007.js';
 
@@ -106,7 +106,7 @@ function critOk(c, x) {
 }
 
 /* ================= Firebase ================= */
-const S = { cats: {}, ath: {}, evals: {}, ses: {}, users: {}, invites: {}, ps: {}, rehab: {}, notices: {}, well: {}, inj: {}, config: {}, me: null, user: null, unsub: [], tab: ls.get('mp-tab') || 'inicio', cat: ls.get('mp-cat'), dirty: false, dr: null, tdr: null, detail: null, imp: null, signingUp: false, margin: 3, pAth: ls.get('mp-path'), pSub: 'avaliar', pe: null, cmp: {} };
+const S = { cats: {}, ath: {}, evals: {}, ses: {}, users: {}, invites: {}, ps: {}, rehab: {}, notices: {}, well: {}, inj: {}, config: {}, me: null, user: null, unsub: [], tab: ls.get('mp-tab') || 'inicio', cat: ls.get('mp-cat'), dirty: false, dr: null, tdr: null, detail: null, imp: null, signingUp: false, margin: 3, pAth: ls.get('mp-path'), pSub: 'avaliar', pe: null, cmp: {}, preq: {} };
 const view = $('#view');
 const configured = firebaseConfig && firebaseConfig.apiKey && firebaseConfig.apiKey !== 'COLE_AQUI';
 let auth = null, db = null;
@@ -115,16 +115,18 @@ if (configured) {
   auth = getAuth(app);
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
   catch (e) { db = initializeFirestore(app, {}); }
+  // Só para testes locais (localhost?emu): usa os emuladores do Firebase, nunca o banco real.
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('emu')) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8080); }
 }
 function apply(map) { return s => s.docChanges().forEach(ch => { if (ch.type === 'removed') delete map[ch.doc.id]; else map[ch.doc.id] = { id: ch.doc.id, ...ch.doc.data() }; }); }
 function sub(q, fn) { S.unsub.push(onSnapshot(q, s => { fn(s); queue(); }, e => { console.error(e); note('Não foi possível carregar parte dos dados (' + (e.code || 'erro') + ').'); })); }
-function stopSubs() { S.unsub.forEach(u => u()); S.unsub = [];['cats', 'ath', 'evals', 'ses', 'users', 'invites', 'ps', 'rehab', 'notices', 'well', 'inj'].forEach(k => S[k] = {}); S.config = {}; }
+function stopSubs() { S.unsub.forEach(u => u()); S.unsub = [];['cats', 'ath', 'evals', 'ses', 'users', 'invites', 'ps', 'rehab', 'notices', 'well', 'inj', 'preq'].forEach(k => S[k] = {}); S.config = {}; }
 function subConfig() { S.unsub.push(onSnapshot(doc(db, 'meta', 'config'), s => { S.config = s.exists() ? s.data() : {}; queue(); }, () => {})); }
 function startSubs() {
   stopSubs(); const me = S.me;
   sub(collection(db, 'cats'), apply(S.cats)); subConfig();
   if (me.role === 'mod') {
-    [['athletes', 'ath'], ['evals', 'evals'], ['sessions', 'ses'], ['users', 'users'], ['invites', 'invites'], ['psessions', 'ps'], ['rehab', 'rehab'], ['notices', 'notices'], ['wellness', 'well'], ['injuries', 'inj']].forEach(([c, k]) => sub(collection(db, c), apply(S[k])));
+    [['athletes', 'ath'], ['evals', 'evals'], ['sessions', 'ses'], ['users', 'users'], ['invites', 'invites'], ['psessions', 'ps'], ['rehab', 'rehab'], ['notices', 'notices'], ['wellness', 'well'], ['injuries', 'inj'], ['preq', 'preq']].forEach(([c, k]) => sub(collection(db, c), apply(S[k])));
   } else if (me.role === 'prof') {
     (me.cats || []).forEach(c => [['athletes', 'ath'], ['evals', 'evals'], ['sessions', 'ses'], ['notices', 'notices'], ['wellness', 'well'], ['injuries', 'inj']].forEach(([col, k]) => sub(query(collection(db, col), where('catId', '==', c)), apply(S[k]))));
   }
@@ -137,7 +139,7 @@ async function boot() {
   if (!configured) { view.innerHTML = `<section class="card auth"><h2>Configuração pendente</h2><p>Falta colar o firebaseConfig no arquivo config.js.</p></section>`; return; }
   onAuthStateChanged(auth, async u => {
     S.user = u; S.me = null;
-    if (!u) { stopSubs(); $('#tabs').hidden = true; $('#who').innerHTML = ''; return authView(); }
+    if (!u) { stopSubs(); reqStop(); S.pnames = null; $('#tabs').hidden = true; $('#who').innerHTML = ''; return authView(); }
     if (S.signingUp) return;
     await loadMe();
   });
@@ -145,22 +147,24 @@ async function boot() {
 async function loadMe() {
   try {
     const s = await getDoc(doc(db, 'users', S.user.uid));
-    if (!s.exists()) { view.innerHTML = `<section class="card auth"><h2>Conta sem perfil</h2><p>Esta conta ainda não tem acesso liberado. Fale com o Marcio.</p><button data-act="logout">Sair</button></section>`; return; }
+    if (!s.exists()) { S.me = null; S.reqExtra = false; return reqView(false); }
     S.me = { id: s.id, ...s.data() };
     if (S.me.role === 'inativo') { view.innerHTML = `<section class="card auth"><h2>Acesso desativado</h2><p>Fale com o Marcio para liberar de novo.</p><button data-act="logout">Sair</button></section>`; return; }
-    if (S.me.role === 'atleta' || S.me.role === 'pai') { stopSubs(); subConfig(); shell(); return portalView(); }
+    if (S.me.role === 'atleta' || S.me.role === 'pai') { reqStop(); stopSubs(); subConfig(); shell(); return portalView(); }
     startSubs(); shell(); render();
   } catch (e) { console.error(e); view.innerHTML = `<section class="card auth"><h2>Sem conexão</h2><p>Não consegui carregar seu perfil. Verifique a internet e recarregue.</p></section>`; }
 }
 async function authView(mode) {
   let setup = true;
   try { setup = (await getDoc(doc(db, 'meta', 'setup'))).exists(); } catch (e) { setup = true; }
-  mode = mode || (setup ? 'login' : 'setup');
+  mode = mode || (!setup ? 'setup' : PAIS() ? 'pais' : 'login');
   const f = (n, l, t = 'text', x = '') => `<label>${l}<input name="${n}" type="${t}" required ${x}></label>`;
   view.innerHTML = `<section class="card auth">
    ${mode === 'setup' ? `<h2>Configuração inicial</h2><p class="muted">Crie a conta do moderador. Só a primeira conta criada vira moderador.</p><form id="fSetup" class="grid">${f('name', 'Seu nome')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar moderador</button></form>` : ''}
+   ${mode === 'pais' ? `<span class="eyebrow" style="color:var(--skyd)">Área dos pais · Safor</span><h2>Resultados do seu filho</h2><p class="muted">Presença, avaliações físicas e evolução, direto no celular. Crie seu acesso (uma vez só):</p><form id="fPais" class="grid">${f('name', 'Seu nome', 'text', 'autocomplete="name" maxlength="120"')}${f('email', 'Seu e-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar acesso</button></form>
+     <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="login">Já tenho acesso</button></div>` : ''}
    ${mode === 'login' ? `<h2>Entrar</h2><form id="fLogin" class="grid">${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha', 'password', 'autocomplete="current-password"')}<button class="pri full">Entrar</button></form>
-     <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="invite">Tenho um código de convite</button><button data-act="reset">Esqueci a senha</button></div>` : ''}
+     <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="pais">Sou pai/mãe: criar acesso</button><button data-act="auth" data-m="invite">Tenho um código de convite</button><button data-act="reset">Esqueci a senha</button></div>` : ''}
    ${mode === 'invite' ? `<h2>Criar conta com convite</h2><form id="fInvite" class="grid">${f('code', 'Código do convite', 'text', 'autocapitalize="characters"')}${f('name', 'Nome completo')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}
      <label class="full" style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="lgpd" required style="width:auto;min-height:0;margin-top:4px">Autorizo o uso dos dados de treino e avaliação para acompanhamento esportivo, conforme a LGPD. Para atletas menores, o responsável autoriza.</label>
      <button class="pri full">Criar conta</button></form><div class="actions" style="margin-top:12px"><button data-act="auth" data-m="login">Já tenho conta</button></div>` : ''}
@@ -207,11 +211,14 @@ function shell() {
   if (!cats.find(c => c.id === S.cat)) S.cat = cats[0] ? cats[0].id : null;
   const staff = me.role === 'mod' || me.role === 'prof', showCat = staff && cats.length && !['personal', 'admin'].includes(S.tab);
   $('#who').innerHTML = `${showCat ? `<select id="selCat" aria-label="Categoria">${cats.map(c => `<option value="${esc(c.id)}"${c.id === S.cat ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}<span class="role">${ROLE[me.role]} · ${esc((me.name || '').split(' ')[0])}</span><button data-act="logout">Sair</button>`;
-  const tabs = staff ? [['inicio', 'Painel'], ['chamada', 'Chamada e PSE'], ['testes', 'Testes'], ['atletas', 'Atletas']].concat(me.role === 'mod' ? [['personal', 'Personal'], ['admin', 'Administração']] : []) : [];
+  const tabs = staff ? [['inicio', 'Painel'], ['chamada', 'Chamada e PSE'], ['testes', 'Testes'], ['atletas', 'Atletas']].concat(me.role === 'mod' ? [['personal', 'Personal'], ['admin', 'Administração' + (preqList().length ? ` (${preqList().length})` : '')]] : []) : [];
   const tb = $('#tabs'); tb.hidden = !tabs.length;
   if (staff && !tabs.find(t => t[0] === S.tab)) S.tab = 'inicio';
   tb.innerHTML = tabs.map(([k, l]) => `<button data-act="tab" data-t="${k}" class="${k === S.tab ? 'on' : ''}">${l}</button>`).join('');
 }
+/* Link único dos pais (#pais): cria o acesso e pede a ligação com o atleta. */
+if (/^#pais/.test(location.hash)) { try { sessionStorage.setItem('mp-pais', '1'); } catch (e) { } history.replaceState(null, '', location.pathname); }
+const PAIS = () => { try { return sessionStorage.getItem('mp-pais') === '1'; } catch (e) { return false; } };
 /* Link pronto de avaliação (#pe=...): abre o Personal com a avaliação preenchida; o moderador só confere e salva. */
 let PREF = null;
 try { const h = location.hash.match(/^#pe=([A-Za-z0-9_-]+)/); if (h) { const b = atob(h[1].replace(/-/g, '+').replace(/_/g, '/')); PREF = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); sessionStorage.setItem('mp-pref', JSON.stringify(PREF)); history.replaceState(null, '', location.pathname); } else { const x = sessionStorage.getItem('mp-pref'); if (x) PREF = JSON.parse(x); } } catch (e) { PREF = null; }
@@ -330,6 +337,7 @@ function catWeekTable(ses) { // semanas com dados da categoria (Safor)
   return Object.values(map).sort((a, b) => a.ms.localeCompare(b.ms)).map(w => ({ ...w, avg: w.who.size ? w.tot / w.who.size : 0, pse: avgOf(w.pses), pico: w.pses.length ? Math.max(...w.pses) : null }));
 }
 function rPainel() {
+  if (S.me.role === 'mod' && preqList().length) note(`${preqList().length} pedido(s) de acesso dos pais esperando aprovação em Administração.`);
   const tabs = [['geral', 'Visão geral'], ['semana', 'Semana (PSE)'], ['carga', 'Carga e jogos'], ['boletim', 'Boletim'], ['avaliacao', 'Avaliação física']];
   S.ptab = tabs.find(t => t[0] === S.ptab) ? S.ptab : 'geral';
   const head = `<div class="subtabs ptabs">${tabs.map(([k, l]) => `<button class="${k === S.ptab ? 'on' : ''}" data-act="ptab" data-t="${k}">${l}</button>`).join('')}</div>`;
@@ -441,7 +449,7 @@ function pBoletim() {
   const a = S.ath[S.bol], B = bolData(a), st = acwrStatus(B.m.acwr), rad = B.tests.filter(x => x.idx != null);
   return `<section class="card noprint"><div class="actions" style="justify-content:space-between"><label style="flex:1;min-width:220px">Atleta<select id="bolSel">${ath.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="actions"><button class="sm" data-act="bolPrint">Imprimir / PDF</button><button class="sm" data-act="bolCopy">Copiar resumo</button></div></div></section>
   <section class="card boletim" id="boletim"><div class="bolhead"><div><span class="eyebrow2">Safor Academy · Boletim individual do atleta</span><h1>${esc(a.name)}</h1><p class="muted">${esc(S.cats[a.catId] ? S.cats[a.catId].name : '')}${a.pos ? ' · ' + esc(a.pos) : ''} · emitido em ${fdate(today())}</p></div></div>
-   <div class="kpis"><div class="chip"><span>Presença 28 dias</span><b>${B.m.freq == null ? '–' : fmt(B.m.freq, 0) + '%'}</b></div><div class="chip"><span>Nascimento</span><b>${a.birth ? fdate(a.birth) : '–'}</b></div><div class="chip"><span>Idade</span><b>${B.age != null ? Math.floor(B.age) + ' anos' : '–'}</b></div><div class="chip"><span>Peso / estatura</span><b>${B.anth ? fmt(B.anth.v.peso, 1) + ' kg · ' + fmt(B.anth.v.est, 0) + ' cm' : '–'}</b></div><div class="chip"><span>IMC</span><b>${B.imc ? fmt(B.imc, 1) : '–'}</b>${B.imcC ? `<span class="v ${B.imcC === 'Eutrófico' ? 'g' : 'm'}">${B.imcC}</span>` : ''}</div>${B.d.mat ? `<div class="chip"><span>Maturação</span><b>${B.d.mat}</b><span>pico ~${fmt(B.d.apvc, 1)} anos</span></div>` : ''}</div>
+   <div class="kpis"><div class="chip"><span>Presença 28 dias</span><b>${B.m.freq == null ? '–' : fmt(B.m.freq, 0) + '%'}</b></div>${a.assid ? `<div class="chip${a.assid.pct < 70 ? ' warn' : ''}"><span>Assiduidade ${esc(a.assid.period || '')}</span><b>${fmt(a.assid.pct, 1)}%</b><span>${esc(a.assid.cls || '')} · ${a.assid.P}P ${a.assid.F}F ${a.assid.FJ}FJ</span></div>` : ''}<div class="chip"><span>Nascimento</span><b>${a.birth ? fdate(a.birth) : '–'}</b></div><div class="chip"><span>Idade</span><b>${B.age != null ? Math.floor(B.age) + ' anos' : '–'}</b></div><div class="chip"><span>Peso / estatura</span><b>${B.anth ? fmt(B.anth.v.peso, 1) + ' kg · ' + fmt(B.anth.v.est, 0) + ' cm' : '–'}</b></div><div class="chip"><span>IMC</span><b>${B.imc ? fmt(B.imc, 1) : '–'}</b>${B.imcC ? `<span class="v ${B.imcC === 'Eutrófico' ? 'g' : 'm'}">${B.imcC}</span>` : ''}</div>${B.d.mat ? `<div class="chip"><span>Maturação</span><b>${B.d.mat}</b><span>pico ~${fmt(B.d.apvc, 1)} anos</span></div>` : ''}</div>
    <h3>Testes físicos — evolução entre avaliações</h3>
    ${B.tests.length ? `<div class="tbl"><table><thead><tr><th>Teste</th><th>AV1</th><th>Última</th><th>Evol.</th><th>Média equipe</th><th>Ranking</th></tr></thead><tbody>${B.tests.map(x => `<tr><td>${x.t.l} <small class="muted">${x.t.u}</small></td><td>${fmt(x.v1, x.t.d)}</td><td><b>${fmt(x.vl, x.t.d)}</b></td><td>${x.evo == null ? '–' : `<span class="v ${x.good ? 'g' : x.evo === 0 ? 'n' : 'r'}">${sg(x.evo)}${fmt(Math.abs(x.evo), 1)}%</span>`}</td><td>${fmt(x.avg, x.t.d)}</td><td>${x.rank}</td></tr>`).join('')}</tbody></table></div>
    <div class="two" style="margin-top:12px">${B.tests.some(x => x.evo != null) ? `<div><h3>Evolução % (última × 1ª avaliação)</h3>${divBars(B.tests.map(x => ({ l: x.t.l, v: x.evo == null ? null : x.evo, good: x.good })))}<p class="hint">Verde = melhorou (no tempo de sprint e agilidade, menor é melhor).</p></div>` : '<p class="hint">Evolução aparece a partir da 2ª avaliação.</p>'}
@@ -457,6 +465,7 @@ function bolSummary(a) {
   if (B.anth) s += `Peso ${fmt(B.anth.v.peso, 1)} kg · ${fmt(B.anth.v.est, 0)} cm · IMC ${fmt(B.imc, 1)} (${B.imcC})\n`;
   s += '\n*Testes (última avaliação)*\n' + B.tests.map(x => `• ${x.t.l}: ${fmt(x.vl, x.t.d)} ${x.t.u}${x.evo != null ? ` (${sg(x.evo)}${fmt(Math.abs(x.evo), 1)}%)` : ''} · ${x.rank}`).join('\n');
   s += `\n\n*Carga:* semana ${fmt(B.w.sum, 0)} u.a. · ACWR ${fmt(B.m.acwr, 2)} (${st.t})\n*Frequência 28 dias:* ${B.m.freq == null ? '–' : fmt(B.m.freq, 0) + '%'}`;
+  if (a.assid) s += `\n*Assiduidade ${a.assid.period || ''}:* ${fmt(a.assid.pct, 1)}% (${a.assid.cls}) · média da categoria ${fmt(a.assid.catAvg, 1)}%`;
   return s + '\n\nMarcio Patyk · MP Performance';
 }
 /* ---------- avaliação física da turma (abas A.F da planilha) ---------- */
@@ -896,39 +905,190 @@ async function syncPortal(ids) {
     const tests = ALL.map(t => { const has = ev.filter(e => e.v[t.k] != null); if (!has.length) return null; const last = has[has.length - 1], prev = has.length > 1 ? has[has.length - 2] : null, vals = stats[a.catId][t.k];
       let pct = null, avg = null; if (vals) { avg = vals.reduce((x, y) => x + y, 0) / vals.length; const below = vals.filter(v => t.b < 0 ? v > last.v[t.k] : v < last.v[t.k]).length; pct = Math.round(below / vals.length * 100); }
       return { k: t.k, l: t.l, u: t.u, d: t.d, b: t.b, val: last.v[t.k], date: last.date, prev: prev ? prev.v[t.k] : null, avg, pct }; }).filter(Boolean);
-    b.set(doc(db, 'portal', id), { catId: a.catId, name: a.name, updatedAt: Date.now(), freq: m.freq, P: m.P, F: m.F, J: m.J, acute: m.acute, chronic: m.chronic, acwr: m.acwr, weeks: w.map(x => ({ ms: x.ms, sum: x.sum })), tests, mat: m.d.mat || null, apvc: m.d.apvc ?? null }); n++; });
+    b.set(doc(db, 'portal', id), { catId: a.catId, name: a.name, catName: S.cats[a.catId] ? S.cats[a.catId].name : '', age: a.birth ? Math.floor(ageAt(a.birth, today())) : null, assid: a.assid || null, coach: a.coach || null, updatedAt: Date.now(), freq: m.freq, P: m.P, F: m.F, J: m.J, acute: m.acute, chronic: m.chronic, acwr: m.acwr, weeks: w.map(x => ({ ms: x.ms, sum: x.sum })), tests, mat: m.d.mat || null, apvc: m.d.apvc ?? null }); n++; });
   if (n) { try { await b.commit(); } catch (e) { console.error(e); } }
 }
+/* ================= painel dos pais (entrega de resultados) ================= */
+const TDESC = { peso: 'Peso corporal', est: 'Altura', sent: 'Altura sentado (usada para estimar a maturação)', wells: 'Flexibilidade da parte de trás das pernas e da lombar', sh: 'Potência das pernas: salto à frente', quad: 'Agilidade e mudança de direção', vo2: 'Resistência aeróbia (o "fôlego")', leger: 'Resistência: estágio alcançado no vai e vem de 20 m', cmj: 'Impulsão vertical: potência das pernas', sj: 'Impulsão vertical sem contramovimento', cmjd: 'Impulsão só com a perna direita', cmje: 'Impulsão só com a perna esquerda', s10: 'Arranque: velocidade nos primeiros 10 m', s20: 'Velocidade em 20 m', prd: 'Força de pegada (mão direita)', pre: 'Força de pegada (mão esquerda)', dfd: 'Mobilidade do tornozelo direito', dfe: 'Mobilidade do tornozelo esquerdo' };
+const MATTXT = { Precoce: 'Maturação adiantada para a idade: hoje o corpo ajuda; o foco é técnica e tomada de decisão para quando os colegas alcançarem.', Normal: 'Maturação dentro do esperado para a idade.', Atrasado: 'Maturação mais tardia que a média: é normal e não define o futuro. A vantagem física costuma chegar depois; consistência nos treinos é o que mais pesa.' };
+const ACLS = { Excelente: ['g', 'Compromisso exemplar com os treinos. Continue assim!'], Boa: ['g', 'Boa regularidade. Dá para chegar a 90% ou mais.'], Regular: ['m', 'Abaixo da meta de 80%. Cada treino conta para a evolução.'], Preocupante: ['r', 'Frequência abaixo de 70%: vamos conversar sobre como garantir a presença nos treinos.'] };
+const NOTAS = [['tecnica', 'Técnica'], ['tatica', 'Tática'], ['fisico', 'Físico'], ['mental', 'Mental / foco'], ['comportamento', 'Comportamento'], ['compromisso', 'Compromisso']];
+function portalSummary(P) {
+  const out = [], A = P.assid, T = (P.tests || []).filter(t => t.b !== 0);
+  if (A) out.push(`<b>Assiduidade ${fmt(A.pct, 1)}%</b> (${esc(A.cls)}) de ${esc(A.period || 'jun–nov')}. Média da categoria: ${fmt(A.catAvg, 1)}%. Meta Safor: ${A.goal || 80}%.`);
+  const top = T.filter(t => t.pct != null && t.pct >= 60).sort((a, b) => b.pct - a.pct).slice(0, 2);
+  if (top.length) out.push(`<b>Destaques:</b> ${top.map(t => `${esc(t.l)} (melhor que ${t.pct}% da turma)`).join('; ')}.`);
+  const up = T.filter(t => t.prev != null && (t.val - t.prev) * t.b > 0);
+  if (up.length) out.push(`<b>Evoluiu desde a avaliação anterior em:</b> ${up.map(t => esc(t.l)).join(', ')}.`);
+  const low = T.filter(t => t.pct != null && t.pct < 40).sort((a, b) => a.pct - b.pct).slice(0, 2);
+  if (low.length) out.push(`<b>Para desenvolver (ainda abaixo da média da turma):</b> ${low.map(t => esc(t.l)).join(' e ')}. É o foco das próximas semanas.`);
+  if (P.mat && MATTXT[P.mat]) out.push(MATTXT[P.mat]);
+  return out;
+}
+function assidCard(A) {
+  const [c, txt] = ACLS[A.cls] || ['n', ''], tot = A.P + A.F + A.FJ + (A.DM || 0) || 1, seg = (n, cl, l) => n ? `<i class="${cl}" style="width:${(n / tot * 100).toFixed(1)}%" title="${l}: ${n}"></i>` : '';
+  return `<section class="card"><div class="ch"><h2>Assiduidade</h2><span class="muted">${esc(A.period || '')}${A.source ? ' · registro do ' + esc(A.source) : ''}</span></div>
+   <div class="asg"><div class="asn"><b>${fmt(A.pct, 1)}%</b><span class="v ${c}">${esc(A.cls)}</span></div><p>${txt}</p></div>
+   <div class="abar">${seg(A.P, 'p', 'Presenças')}${seg(A.F, 'f', 'Faltas')}${seg(A.FJ, 'j', 'Faltas justificadas')}${seg(A.DM, 'd', 'Departamento médico')}</div>
+   <div class="alg"><span><i class="p"></i>${A.P} presenças</span><span><i class="f"></i>${A.F} faltas</span><span><i class="j"></i>${A.FJ} justificadas</span>${A.DM ? `<span><i class="d"></i>${A.DM} dep. médico</span>` : ''}</div>
+   <div class="pbar big"><i style="width:${Math.min(100, A.pct)}%"></i>${A.catAvg != null ? `<s style="left:${A.catAvg}%" title="Média da categoria"></s>` : ''}<s class="goal" style="left:${A.goal || 80}%" title="Meta"></s></div>
+   <small class="pl">Média da categoria: ${fmt(A.catAvg, 1)}% · Meta Safor: ${A.goal || 80}% · ${A.ses} treinos/atividades no período</small>
+   <p class="hint">Assiduidade = presenças ÷ (presenças + faltas + faltas justificadas). Afastamento pelo departamento médico não conta como falta.</p></section>`;
+}
+function coachCard(C) {
+  const notas = NOTAS.filter(([k]) => C.notas && C.notas[k] != null);
+  const stats = [['Jogos', C.jogos], ['Minutos', C.minutos], ['Gols', C.gols], ['Assist.', C.assist], ['Convocações', C.convoc]].filter(x => x[1] != null && x[1] !== '');
+  return `<section class="card"><div class="ch"><h2>Avaliação da comissão técnica</h2><span class="muted">${esc(C.por || '')}</span></div>
+   ${C.posicao ? `<p class="muted" style="margin-top:0">Posição: <b>${esc(C.posicao)}</b></p>` : ''}
+   ${stats.length ? `<div class="kpis">${stats.map(([l, v]) => `<div class="chip"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
+   ${notas.length ? `<div class="notas">${notas.map(([k, l]) => `<div><span>${l}</span><div class="dots">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= C.notas[k] ? 'on' : ''}"></i>`).join('')}</div></div>`).join('')}</div><p class="hint">Notas de 1 a 5 dadas pela comissão técnica.</p>` : ''}
+   ${C.fortes ? `<h3>Pontos fortes</h3><p>${esc(C.fortes)}</p>` : ''}${C.melhorar ? `<h3>O que melhorar</h3><p>${esc(C.melhorar)}</p>` : ''}${C.meta ? `<h3>Meta para o próximo ciclo</h3><p>${esc(C.meta)}</p>` : ''}${C.comentario ? `<h3>Recado do treinador</h3><p>${esc(C.comentario)}</p>` : ''}</section>`;
+}
 async function portalView() {
-  const me = S.me, ids = me.athletes || [], first = esc((me.name || '').split(' ')[0]);
-  if (!S.config.portal) { view.innerHTML = `<section class="hero"><span class="eyebrow">MP Performance</span><h1>Olá, ${first}!</h1><p class="hstat mid">Seu painel com presença, carga e evolução nos testes ainda não foi liberado. Assim que o Marcio liberar, ele aparece aqui.</p></section>`; return; }
+  const me = S.me, ids = me.athletes || [], first = esc((me.name || '').split(' ')[0]), pai = me.role === 'pai';
+  if (!S.config.portal) { view.innerHTML = `<section class="hero"><span class="eyebrow">MP Performance</span><h1>Olá, ${first}!</h1><p class="hstat mid">Seu acesso está liberado. O painel com os resultados abre assim que o Marcio publicar.</p></section>`; return; }
   S.pv = ids.includes(S.pv) ? S.pv : ids[0];
   if (!S.pv) { view.innerHTML = `<section class="card"><p>Nenhum atleta vinculado a esta conta. Fale com o Marcio.</p></section>`; return; }
-  let P = null, H = null;
-  try { const s = await getDoc(doc(db, 'portal', S.pv)); P = s.exists() ? s.data() : null; } catch (e) { }
-  if (me.role === 'pai') { try { const s = await getDoc(doc(db, 'health', S.pv)); H = s.exists() ? s.data() : null; } catch (e) { } }
+  S.pnames = S.pnames || {};
+  await Promise.all(ids.filter(i => !S.pnames[i] || i === S.pv).map(async i => { try { const s = await getDoc(doc(db, 'portal', i)); if (s.exists()) S.pnames[i] = s.data(); } catch (e) { } }));
+  const P = S.pnames[S.pv] || null; let H = null;
+  if (pai) { try { const s = await getDoc(doc(db, 'health', S.pv)); H = s.exists() ? s.data() : null; } catch (e) { } }
   if (!S.portalNotes) { S.portalNotes = {}; (me.cats || []).forEach(c => S.unsub.push(onSnapshot(query(collection(db, 'notices'), where('catId', '==', c)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') delete S.portalNotes[ch.doc.id]; else S.portalNotes[ch.doc.id] = ch.doc.data(); }); const nb = $('#pNotes'); if (nb) nb.innerHTML = notesHTML(); }, () => {}))); }
-  const wk = P && P.weeks ? P.weeks.slice().reverse() : [], z = acwrZone(P && P.acwr), pai = me.role === 'pai';
-  const tests = P ? (P.tests || []) : [], up = tests.filter(t => t.prev != null && t.b !== 0 && (t.val - t.prev) * t.b > 0).length, above = tests.filter(t => t.pct != null && t.b !== 0 && t.pct >= 50).length;
+  const wk = P && P.weeks ? P.weeks.slice().reverse() : [], z = acwrZone(P && P.acwr), A = P && P.assid, C = P && P.coach;
+  const tests = P ? (P.tests || []) : [], scored = tests.filter(t => t.b !== 0 && t.pct != null), above = scored.filter(t => t.pct >= 50).length, anth = tests.filter(t => t.b === 0), perf = tests.filter(t => t.b !== 0);
+  const sum = P ? portalSummary(P) : [], ringV = A ? A.pct : P && P.freq, ringL = A ? 'assiduidade' : 'presença';
   const rate = (n, l, lo, hi) => `<div class="rate"><span>${l}</span><div class="rbtn">${[1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="${n}" value="${v}"${v === 3 ? ' checked' : ''}><i>${v}</i></label>`).join('')}</div><small><span>${lo}</span><span>${hi}</span></small></div>`;
-  view.innerHTML = `<section class="hero"><div class="hero-top"><div><span class="eyebrow">${pai ? 'Painel do responsável' : 'Meu painel'}${P && P.updatedAt ? ' · atualizado em ' + fdate(iso(new Date(P.updatedAt))) : ''}</span><h1>${esc(P ? P.name : 'Meu painel')}</h1>${ids.length > 1 ? `<select id="pvSel" aria-label="Atleta">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${i === S.pv && P ? esc(P.name) : 'Atleta ' + (n + 1)}</option>`).join('')}</select>` : ''}
-    ${P ? `<p class="hstat ${z.c === 'g' ? 'ok' : z.c === 'r' ? 'bad' : 'mid'}">${z.t}${tests.length ? ` · ${up} teste(s) melhoraram desde a última avaliação` : ''}</p>` : ''}</div>${P ? ring(P.freq, 'presença') : ''}</div>
-   ${P ? `<div class="tiles"><div class="tile"><span>Presenças · 28 dias</span><b>${P.P ?? 0}</b><em class="dl n">${P.F ?? 0} falta(s)${P.J ? ' · ' + P.J + ' justificada(s)' : ''}</em></div>
-    <div class="tile"><span>Carga da semana</span><b>${fmt(P.acute, 0)}<small> u.a.</small></b><em class="dl ${z.c}">${P.acwr == null ? 'sem histórico' : fmt(P.acwr, 2) + '× o habitual'}</em></div>
-    <div class="tile"><span>Testes acima da média</span><b>${above}<small>/${tests.filter(t => t.b !== 0 && t.pct != null).length}</small></b><em class="dl n">comparado à turma</em></div>
-    ${P.mat ? `<div class="tile"><span>Maturação</span><b>${esc(P.mat)}</b><em class="dl n">${P.apvc != null ? 'pico de crescimento ~' + fmt(P.apvc, 1) + ' anos' : ''}</em></div>` : ''}</div>` : '<p class="hstat mid">Ainda não há dados. Eles aparecem depois do primeiro treino ou avaliação.</p>'}</section>
-  ${P ? `<section class="card"><div class="ch"><h2>Carga semanal</h2><span class="muted">PSE × minutos</span></div>${vbars(wk, w => w.sum, w => w.sum ? fmt(w.sum, 0) : '', w => fdate(w.ms).slice(0, 5), (w) => w === wk[wk.length - 1] ? 'cur' : '')}
-    <p class="hint">Cada barra é uma semana (segunda a domingo). Subidas muito bruscas aumentam o risco de lesão: o preparador acompanha isso.</p></section>
-   <section class="card"><div class="ch"><h2>${pai ? 'Testes do atleta' : 'Meus testes'}</h2><span class="muted">vs. última avaliação e vs. turma</span></div>
-    ${tests.length ? `<div class="tcards">${tests.map(t => { const d = t.prev != null ? t.val - t.prev : null, good = d != null && t.b !== 0 && d * t.b > 0, bad = d != null && t.b !== 0 && d * t.b < 0;
-      return `<div class="tcard"><span>${esc(t.l)}</span><b>${fmt(t.val, t.d)} <small>${esc(t.u)}</small></b>${d == null ? '<em class="dl n">primeira avaliação</em>' : `<em class="dl ${t.b === 0 ? 'n' : good ? 'g' : bad ? 'r' : 'n'}">${d > 0 ? '▲' : d < 0 ? '▼' : '•'} ${fmt(Math.abs(d), t.d)} ${esc(t.u)} vs. anterior</em>`}
-       ${t.pct != null && t.b !== 0 ? `<div class="pbar"><i style="width:${t.pct}%"></i><s style="left:50%"></s></div><small class="pl">Melhor que ${t.pct}% da turma</small>` : t.avg != null ? `<small class="pl">Média da turma: ${fmt(t.avg, t.d)}</small>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Sem avaliações ainda.</p>'}</section>` : ''}
-  <section class="card"><div class="ch"><h2>Avisos</h2></div><div id="pNotes">${notesHTML()}</div></section>
-  <section class="card"><div class="ch"><h2>Como ${pai ? 'o atleta está' : 'você está'} hoje?</h2><span class="muted">antes do treino</span></div>
-   <form id="fWell" class="wform">${rate('sono', 'Sono', 'dormi mal', 'dormi muito bem')}${rate('fadiga', 'Disposição', 'muito cansado', 'cheio de energia')}${rate('dor', 'Dor muscular', 'muita dor', 'sem dor')}${rate('estresse', 'Tranquilidade', 'muito estressado', 'tranquilo')}${rate('humor', 'Humor', 'péssimo', 'ótimo')}<div class="actions"><button class="pri">Enviar</button></div></form></section>
-  <section class="card"><div class="ch"><h2>Sentiu dor ou se machucou?</h2></div><form id="fInj" class="grid"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></section>
-  ${pai ? `<section class="card"><div class="ch"><h2>Ficha de saúde</h2>${H ? `<span class="v g">preenchida em ${fdate(H.date)}</span>` : '<span class="v m">pendente</span>'}</div><form id="fHealth" class="grid"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></section>` : ''}`;
+  const tcard = t => { const d = t.prev != null ? t.val - t.prev : null, good = d != null && t.b !== 0 && d * t.b > 0, bad = d != null && t.b !== 0 && d * t.b < 0;
+    return `<div class="tcard"><span>${esc(t.l)}</span><b>${fmt(t.val, t.d)} <small>${esc(t.u)}</small></b>${TDESC[t.k] ? `<small class="td">${TDESC[t.k]}</small>` : ''}${d == null ? '<em class="dl n">primeira avaliação</em>' : `<em class="dl ${t.b === 0 ? 'n' : good ? 'g' : bad ? 'r' : 'n'}">${d > 0 ? '▲' : d < 0 ? '▼' : '•'} ${fmt(Math.abs(d), t.d)} ${esc(t.u)} vs. anterior${t.b === 0 ? '' : good ? ' · melhorou' : bad ? ' · caiu' : ''}</em>`}
+     ${t.pct != null && t.b !== 0 ? `<div class="pbar"><i style="width:${Math.max(3, t.pct)}%"></i><s style="left:50%"></s></div><small class="pl">Melhor que ${t.pct}% da turma</small>` : t.avg != null ? `<small class="pl">Média da turma: ${fmt(t.avg, t.d)} ${esc(t.u)}</small>` : ''}</div>`; };
+  view.innerHTML = `${ids.length > 1 || pai ? `<div class="actions noprint" style="justify-content:flex-end;margin-bottom:8px">${ids.length > 1 ? `<select id="pvSel" aria-label="Atleta" style="flex:1;max-width:320px">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${esc(S.pnames[i] ? S.pnames[i].name : 'Atleta ' + (n + 1))}</option>`).join('')}</select>` : ''}${pai ? '<button class="sm" data-act="addKid">+ Outro filho</button>' : ''}</div>` : ''}
+  <div id="boletim">
+  <section class="hero"><div class="hero-top"><div><span class="eyebrow">${pai ? 'Resultados do atleta' : 'Meu painel'}${P && P.catName ? ' · ' + esc(P.catName) : ''}${P && P.updatedAt ? ' · atualizado em ' + fdate(iso(new Date(P.updatedAt))) : ''}</span><h1>${esc(P ? P.name : 'Meu painel')}</h1>
+    ${P ? `<p class="hstat ${A ? (ACLS[A.cls] || ['n'])[0] === 'g' ? 'ok' : (ACLS[A.cls] || ['n'])[0] === 'r' ? 'bad' : 'mid' : z.c === 'g' ? 'ok' : z.c === 'r' ? 'bad' : 'mid'}">${P.age != null ? P.age + ' anos · ' : ''}${A ? 'Assiduidade ' + esc(A.cls.toLowerCase()) : z.t}</p>` : ''}</div>${P && ringV != null ? ring(ringV, ringL) : ''}</div>
+   ${P ? `<div class="tiles">${A ? `<div class="tile"><span>Assiduidade</span><b>${fmt(A.pct, 0)}<small>%</small></b><em class="dl n">média da categoria ${fmt(A.catAvg, 0)}%</em></div>` : `<div class="tile"><span>Presenças · 28 dias</span><b>${P.P ?? 0}</b><em class="dl n">${P.F ?? 0} falta(s)</em></div>`}
+    <div class="tile"><span>Testes acima da média</span><b>${above}<small>/${scored.length}</small></b><em class="dl n">comparado à turma</em></div>
+    ${P.mat ? `<div class="tile"><span>Maturação</span><b>${esc(P.mat)}</b><em class="dl n">${P.apvc != null ? 'pico de crescimento ~' + fmt(P.apvc, 1) + ' anos' : ''}</em></div>` : ''}
+    ${P.acute ? `<div class="tile"><span>Carga da semana</span><b>${fmt(P.acute, 0)}<small> u.a.</small></b><em class="dl ${z.c}">${P.acwr == null ? 'sem histórico' : fmt(P.acwr, 2) + '× o habitual'}</em></div>` : ''}</div>` : '<p class="hstat mid">Ainda não há dados. Eles aparecem depois do primeiro treino ou avaliação.</p>'}</section>
+  ${sum.length ? `<section class="card"><div class="ch"><h2>Resumo</h2><span class="muted">o que os números dizem</span></div><ul class="sumlist">${sum.map(s => `<li>${s}</li>`).join('')}</ul></section>` : ''}
+  ${A ? assidCard(A) : ''}
+  ${C ? coachCard(C) : ''}
+  ${perf.length ? `<section class="card"><div class="ch"><h2>Testes físicos</h2><span class="muted">vs. avaliação anterior e vs. turma</span></div><div class="tcards">${perf.map(tcard).join('')}</div><p class="hint">A barra mostra a posição em relação à turma; o traço no meio é a média. Ninguém é comparado pelo nome.</p></section>` : ''}
+  ${anth.length ? `<section class="card"><div class="ch"><h2>Crescimento</h2><span class="muted">medidas do corpo</span></div><div class="tcards">${anth.map(tcard).join('')}</div>${P.mat && MATTXT[P.mat] ? `<p class="hint">${MATTXT[P.mat]}</p>` : ''}</section>` : ''}
+  ${wk.some(w => w.sum) ? `<section class="card"><div class="ch"><h2>Carga semanal</h2><span class="muted">PSE × minutos</span></div>${vbars(wk, w => w.sum, w => w.sum ? fmt(w.sum, 0) : '', w => fdate(w.ms).slice(0, 5), (w) => w === wk[wk.length - 1] ? 'cur' : '')}
+    <p class="hint">Cada barra é uma semana. Subidas bruscas aumentam o risco de lesão: o preparador acompanha isso.</p></section>` : ''}
+  <p class="pfoot">Safor Academy · Preparação física: Marcio Patyk · MP Performance</p>
+  </div>
+  <div class="actions noprint" style="margin:4px 0 14px"><button class="pri" data-act="bolPrint">Baixar PDF / imprimir</button></div>
+  <section class="card noprint"><div class="ch"><h2>Avisos</h2></div><div id="pNotes">${notesHTML()}</div></section>
+  <details class="card noprint"><summary><b>Dia a dia: como ${pai ? 'o atleta está' : 'você está'} hoje?</b></summary>
+   <form id="fWell" class="wform" style="margin-top:10px">${rate('sono', 'Sono', 'dormi mal', 'dormi muito bem')}${rate('fadiga', 'Disposição', 'muito cansado', 'cheio de energia')}${rate('dor', 'Dor muscular', 'muita dor', 'sem dor')}${rate('estresse', 'Tranquilidade', 'muito estressado', 'tranquilo')}${rate('humor', 'Humor', 'péssimo', 'ótimo')}<div class="actions"><button class="pri">Enviar</button></div></form></details>
+  <details class="card noprint"><summary><b>Sentiu dor ou se machucou?</b></summary><form id="fInj" class="grid" style="margin-top:10px"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></details>
+  ${pai ? `<details class="card noprint"${H ? '' : ' open'}><summary><b>Ficha de saúde</b> ${H ? `<span class="v g">preenchida em ${fdate(H.date)}</span>` : '<span class="v m">pendente</span>'}</summary><form id="fHealth" class="grid" style="margin-top:10px"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></details>` : ''}`;
 }
+
+/* ================= pedido de acesso dos pais (link único #pais) ================= */
+let reqUnsub = [];
+function reqStop() { reqUnsub.forEach(u => u()); reqUnsub = []; }
+async function reqView(extra) {
+  reqStop(); $('#tabs').hidden = true;
+  $('#who').innerHTML = `<span class="role">${esc(S.user.email || '')}</span><button data-act="logout">Sair</button>`;
+  let R = null; try { const s = await getDoc(doc(db, 'preq', S.user.uid)); R = s.exists() ? s.data() : null; } catch (e) { }
+  if (!extra) reqUnsub.push(onSnapshot(doc(db, 'users', S.user.uid), s => { if (s.exists()) { reqStop(); sessionStorage.removeItem('mp-pais'); loadMe(); toast('Acesso liberado!'); } }, () => {}));
+  if (R && R.status === 'pendente' && !S.reqEdit) {
+    reqUnsub.push(onSnapshot(doc(db, 'preq', S.user.uid), s => { if (s.exists() && s.data().status === 'recusado') reqView(extra); else if (!s.exists() && extra) loadMe(); }, () => {}));
+    view.innerHTML = `<section class="card auth"><h2>Pedido enviado ✓</h2><p>Recebemos seu pedido de acesso aos resultados de <b>${esc(R.ath)}</b>.</p><p class="muted">O Marcio confere e libera em breve. Esta tela abre o painel sozinha quando for liberado; pode fechar e voltar depois pelo mesmo link.</p><div class="actions" style="margin-top:12px"><button data-act="reqEdit">Corrigir dados</button>${extra ? '<button data-act="reqBack">Voltar ao painel</button>' : ''}</div></section>`; return;
+  }
+  let cats = []; try { cats = (await getDocs(collection(db, 'cats'))).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.active !== false).sort((a, b) => (a.order || 0) - (b.order || 0)); } catch (e) { }
+  const v = R || {}, pn = v.pname || sessionStorage.getItem('mp-pname') || (S.me && S.me.name) || '';
+  view.innerHTML = `<section class="card auth"><span class="eyebrow" style="color:var(--skyd)">Área dos pais · Safor</span><h2>${extra ? 'Adicionar outro filho' : 'De quem você é responsável?'}</h2>
+   ${R && R.status === 'recusado' ? `<p class="note" style="display:block">Não conseguimos confirmar o pedido anterior${R.msg ? ': ' + esc(R.msg) : ''}. Confira os dados e envie de novo.</p>` : ''}
+   <p class="muted">O Marcio confere com o cadastro e libera. É só uma vez.</p>
+   <form id="fReq" class="grid">
+    <label class="full">Seu nome<input name="pname" required maxlength="120" value="${esc(pn)}" autocomplete="name"></label>
+    <label>Você é<select name="rel">${['Mãe', 'Pai', 'Responsável', 'O próprio atleta'].map(o => `<option${v.rel === o ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
+    <label>Seu WhatsApp<input name="phone" inputmode="tel" maxlength="30" value="${esc(v.phone || '')}" placeholder="(41) 9…"></label>
+    <label class="full">Nome completo do atleta<input name="ath" required maxlength="120" value="${esc(v.ath || '')}"></label>
+    <label>Categoria${cats.length ? `<select name="catId" required><option value="">Escolher…</option>${cats.map(c => `<option value="${esc(c.id)}"${v.catId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : `<input name="catId" required maxlength="60" value="${esc(v.catId || '')}" placeholder="Ex.: SUB 15">`}</label>
+    <label>Nascimento do atleta<input type="date" name="birth" required value="${esc(v.birth || '')}" min="2005-01-01" max="${today()}"></label>
+    <label class="full" style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="lgpd" required style="width:auto;min-height:0;margin-top:4px">Sou responsável por este atleta e autorizo o uso dos dados de treino e avaliação para acompanhamento esportivo (LGPD).</label>
+    <button class="pri full">Enviar pedido</button></form>
+   <div class="actions" style="margin-top:12px">${extra ? '<button data-act="reqBack">Voltar ao painel</button>' : '<button data-act="auth" data-m="invite">Sou professor / tenho código</button>'}</div></section>`;
+}
+async function sendReq(d) {
+  if (!d.birth || !/^\d{4}-\d{2}-\d{2}$/.test(d.birth)) return toast('Informe a data de nascimento do atleta.');
+  await setDoc(doc(db, 'preq', S.user.uid), { pname: d.pname.trim().slice(0, 120), email: S.user.email, rel: d.rel, phone: (d.phone || '').trim().slice(0, 30), ath: d.ath.trim().slice(0, 120), catId: d.catId, birth: d.birth, status: 'pendente', at: Date.now(), consent: true });
+  S.reqEdit = false; toast('Pedido enviado!'); reqView(S.reqExtra);
+}
+async function doPaisSignup(d) {
+  S.signingUp = true;
+  try { sessionStorage.setItem('mp-pname', d.name.trim()); const c = await createUserWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass); S.user = c.user; S.signingUp = false; await loadMe(); }
+  catch (e) { S.signingUp = false; toast(errMsg(e)); }
+}
+
+/* correspondência de nomes (pedidos dos pais e importação) */
+const NSTOP = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'neto', 'junior', 'jr', 'filho']);
+const ntok = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w && !NSTOP.has(w));
+function lev(a, b) { if (Math.abs(a.length - b.length) > 2) return 9; const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return m[a.length][b.length]; }
+const tokEq = (x, y) => x === y || (x.length >= 4 && y.length >= 4 && lev(x, y) <= (Math.min(x.length, y.length) >= 6 ? 2 : 1)) || (x.length >= 3 && y.length >= 3 && x.replace(/h|y/g, 'i').replace(/k|c/g, 'q').replace(/ss|ç/g, 's') === y.replace(/h|y/g, 'i').replace(/k|c/g, 'q').replace(/ss|ç/g, 's'));
+function nameScore(q, name) { const A = ntok(q), B = ntok(name); if (!A.length || !B.length) return 0; let s = 0; const used = new Set(); A.forEach((x, i) => { const j = B.findIndex((y, k) => !used.has(k) && tokEq(x, y)); if (j >= 0) { used.add(j); s += (i === 0 && j === 0) ? 3 : 2; } }); return s / (2 * Math.min(A.length, B.length) + 1); }
+function matchAth(names, pool, birth) {
+  return pool.map(a => { let s = Math.max(...names.map(n => nameScore(n, a.name))); if (birth && a.birth === birth) s += 0.6; return { a, s }; }).sort((x, y) => y.s - x.s);
+}
+const catNums = s => (String(s || '').match(/\d+/g) || []).map(Number);
+const poolFor = cat => { const n = catNums(cat), all = Object.values(S.ath).filter(a => a.active !== false && a.catId !== PCAT); const p = n.length ? all.filter(a => S.cats[a.catId] && catNums(S.cats[a.catId].name).some(x => n.includes(x))) : []; return p.length ? p : all; };
+
+/* moderador: pedidos dos pais */
+function preqList() { return Object.values(S.preq || {}).filter(r => r.status === 'pendente').sort((a, b) => (a.at || 0) - (b.at || 0)); }
+function preqCard() {
+  const L = preqList(), link = location.origin + location.pathname + '#pais';
+  return `<section class="card" id="preqCard"><div class="ch"><h2>Pedidos de acesso dos pais</h2>${L.length ? `<span class="v m">${L.length} pendente(s)</span>` : '<span class="v g">nenhum pendente</span>'}</div>
+   ${S.config.portal ? '' : '<p class="note" style="display:block">O painel dos pais está <b>desligado</b>: quem você aprovar verá só "em breve". Ligue em "Painel de atletas e pais" abaixo.</p>'}
+   ${L.map(r => { const pool = r.catId && S.cats[r.catId] ? Object.values(S.ath).filter(a => a.catId === r.catId && a.active !== false) : poolFor(r.catId), M = matchAth([r.ath], pool, r.birth), best = M[0], sel = S.preqSel && S.preqSel[r.id] || (best && best.s >= 0.45 ? best.a.id : ''), A = S.ath[sel], bOk = A && A.birth === r.birth;
+     return `<div class="row preq"><div style="flex:1;min-width:220px"><b>${esc(r.pname)}</b> <span class="v n">${esc(r.rel)}</span><br><span>${esc(r.email)}${r.phone ? ' · ' + esc(r.phone) : ''}</span><br>
+      <span>Pediu: <b>${esc(r.ath)}</b> · ${esc(S.cats[r.catId] ? S.cats[r.catId].name : r.catId)} · nasc. ${fdate(r.birth)}</span>
+      <label style="margin-top:6px">Atleta no cadastro<select data-preq="${esc(r.id)}"><option value="">Escolher…</option>${M.map(x => `<option value="${esc(x.a.id)}"${x.a.id === sel ? ' selected' : ''}>${esc(x.a.name)}${x.a.birth ? ' · ' + fdate(x.a.birth) : ''}</option>`).join('')}</select></label>
+      ${A ? (bOk ? '<span class="v g">nascimento confere</span>' : `<span class="v m">nascimento diferente: cadastro ${A.birth ? fdate(A.birth) : 'vazio'}</span>`) : '<span class="v r">sem correspondência automática</span>'}</div>
+      <div class="actions"><button class="sm pri" data-act="preqOk" data-id="${esc(r.id)}"${sel ? '' : ' disabled'}>Aprovar</button>${A && !bOk ? `<button class="sm" data-act="preqOkB" data-id="${esc(r.id)}">Aprovar e corrigir nascimento</button>` : ''}<button class="sm danger" data-act="preqNo" data-id="${esc(r.id)}">Recusar</button></div></div>`; }).join('')}
+   <h3>Link para o grupo dos pais</h3><p class="muted">Cada responsável cria o acesso, diz de quem é e você aprova aqui com 1 toque.</p>
+   <div class="actions"><button data-act="copyGroup">Copiar mensagem para o grupo</button></div><p class="hint">${esc(link)}</p></section>`;
+}
+async function approveReq(id, fixBirth) {
+  const r = S.preq[id], athId = (S.preqSel && S.preqSel[id]) || ($(`[data-preq="${CSS.escape(id)}"]`) || {}).value, a = S.ath[athId];
+  if (!r || !a) return toast('Escolha o atleta do cadastro.');
+  const b = writeBatch(db), u = S.users[id];
+  if (u) b.update(doc(db, 'users', id), { role: u.role === 'inativo' ? 'pai' : u.role, athletes: [...new Set([...(u.athletes || []), a.id])], cats: [...new Set([...(u.cats || []), a.catId])] });
+  else b.set(doc(db, 'users', id), { name: r.pname, email: r.email, role: 'pai', cats: [a.catId], athletes: [a.id], consent: r.at || Date.now(), createdAt: Date.now(), via: 'pedido', rel: r.rel || '', phone: r.phone || '' });
+  if (fixBirth) b.update(doc(db, 'athletes', a.id), { birth: r.birth });
+  b.delete(doc(db, 'preq', id));
+  await b.commit(); if (S.preqSel) delete S.preqSel[id];
+  if (S.config.portal) await syncPortal([a.id]);
+  toast(`Liberado: ${r.pname} → ${a.name}`);
+}
+
+/* moderador: importar assiduidade e dados do técnico */
+function xtraCard() {
+  const X = S.xtra;
+  return `<section class="card"><h2>Assiduidade e dados do técnico</h2><p class="muted">Arquivo .json gerado pelo Claude (relatório de assiduidade, avaliação da comissão). Os nomes são ligados ao cadastro automaticamente; confira antes de salvar.</p>
+   <div class="actions" style="margin-top:8px"><label class="btn">Escolher arquivo<input type="file" id="xtraF" accept=".json,application/json" hidden></label><button class="sm" data-act="xtraPaste">Colar conteúdo</button></div>
+   ${S.xtraPaste ? '<textarea id="xtraT" rows="4" placeholder="Cole aqui o conteúdo do arquivo" style="margin-top:8px"></textarea><div class="actions" style="margin-top:6px"><button class="sm pri" data-act="xtraLoad">Ler</button></div>' : ''}
+   ${X ? `<h3>${X.rows.length} atletas no arquivo · ${X.rows.filter(r => r.athId).length} ligados</h3><div class="tw"><table class="tb"><thead><tr><th>No arquivo</th><th>No cadastro</th><th>Dados</th></tr></thead><tbody>${X.rows.map((r, i) => `<tr><td>${esc(r.name)}<br><small class="muted">${esc(r.cat || '')}</small></td><td><select data-xrow="${i}"><option value="">— não importar —</option>${r.cands.map(c => `<option value="${esc(c.a.id)}"${c.a.id === r.athId ? ' selected' : ''}>${esc(c.a.name)}</option>`).join('')}</select>${r.athId && r.score < 0.6 ? '<br><span class="v m">confira</span>' : ''}${r.dup ? '<br><span class="v r">repetido</span>' : ''}</td><td>${r.assid ? fmt(r.assid.pct, 1) + '%' : ''}${r.coach ? (r.assid ? ' · ' : '') + 'técnico' : ''}</td></tr>`).join('')}</tbody></table></div>
+    <div class="actions" style="margin-top:10px"><button class="pri" data-act="xtraSave">Salvar ${X.rows.filter(r => r.athId).length} atletas</button><button data-act="xtraCancel">Cancelar</button></div>` : ''}</section>`;
+}
+function xtraLoad(d) {
+  if (!d || d.kind !== 'safor-extra' || !Array.isArray(d.rows)) throw { code: 'arquivo inválido' };
+  const rows = d.rows.map(r => { const C = matchAth([r.name, ...(r.aliases || [])], poolFor(r.cat), r.birth || null).slice(0, 12), b = C[0]; return { ...r, cands: C, athId: b && b.s >= 0.45 ? b.a.id : '', score: b ? b.s : 0 }; });
+  S.xtra = { d, rows }; xtraDup();
+}
+function xtraDup() { const c = {}; S.xtra.rows.forEach(r => { if (r.athId) c[r.athId] = (c[r.athId] || 0) + 1; }); S.xtra.rows.forEach(r => r.dup = r.athId && c[r.athId] > 1); }
+async function xtraSave() {
+  const X = S.xtra, M = X.d.assid || {}, rows = X.rows.filter(r => r.athId); if (X.rows.some(r => r.dup)) return toast('Há atleta repetido. Corrija antes de salvar.');
+  const b = writeBatch(db);
+  rows.forEach(r => { const u = {}; if (r.assid) { const ca = M.cats && M.cats[r.cat]; u.assid = { ...r.assid, period: M.period || '', source: M.source || '', goal: M.goal || 80, catAvg: ca ? ca.avg : null, at: Date.now() }; } if (r.coach) u.coach = { ...r.coach, por: (X.d.coach && X.d.coach.por) || r.coach.por || '', at: Date.now() }; if (Object.keys(u).length) { b.update(doc(db, 'athletes', r.athId), u); r.upd = u; } });
+  await b.commit(); rows.forEach(r => { if (r.upd && S.ath[r.athId]) Object.assign(S.ath[r.athId], r.upd); });
+  S.xtra = null; S.xtraPaste = false; toast(`${rows.length} atletas atualizados.`);
+  if (S.config.portal) await syncPortal(rows.map(r => r.athId));
+}
+
 function notesHTML() { const n = Object.values(S.portalNotes || {}).sort((a, b) => (b.at || 0) - (a.at || 0)); return n.length ? n.map(x => `<div class="notice"><b>${fdate(x.date)}</b><p>${esc(x.text)}</p></div>`).join('') : '<p class="muted">Nenhum aviso.</p>'; }
 
 /* ================= administração ================= */
@@ -937,7 +1097,7 @@ function rAdmin() {
   const cats = Object.values(S.cats).sort((a, b) => (a.order || 0) - (b.order || 0)), users = Object.values(S.users).sort(byName), inv = Object.values(S.invites).filter(i => !i.used).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const athAll = Object.values(S.ath).filter(a => a.active !== false).sort(byName);
   const ir = S.invRole || 'prof', link = location.origin + location.pathname;
-  view.innerHTML = `<section class="card"><h2>Categorias</h2>
+  view.innerHTML = `${preqCard()}${xtraCard()}<section class="card"><h2>Categorias</h2>
    ${cats.map((c, i) => `<div class="row"><div style="flex:1;min-width:180px"><input data-catname="${esc(c.id)}" value="${esc(c.name)}" aria-label="Nome da categoria"></div><div class="actions"><button class="sm" data-act="catUp" data-id="${esc(c.id)}"${i ? '' : ' disabled'}>Subir</button><button class="sm" data-act="catAct" data-id="${esc(c.id)}">${c.active === false ? 'Reativar' : 'Arquivar'}</button><span class="muted">${Object.values(S.ath).filter(a => a.catId === c.id && a.active !== false).length} atl.</span></div></div>`).join('') || '<p class="muted">Nenhuma categoria. Crie abaixo ou importe a planilha.</p>'}
    <form id="fCat" class="actions" style="margin-top:10px"><input name="name" placeholder="Nova categoria (ex.: SUB 12)" required style="flex:1;min-width:180px"><button class="pri">Criar categoria</button></form>
    <p class="hint">Mudou o nome? Ele salva ao sair do campo.</p></section>
@@ -987,7 +1147,7 @@ function setPE(k, v) { if (!S.pe) return; S.pe.v[k] = v; const i = $('#p_' + k);
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, id = b.dataset.id;
   try {
-    if (act === 'logout') { stopSubs(); S.portalNotes = null; await signOut(auth); }
+    if (act === 'logout') { stopSubs(); reqStop(); S.portalNotes = null; S.pnames = null; try { sessionStorage.removeItem('mp-pais'); } catch (e) { } await signOut(auth); }
     else if (act === 'auth') authView(b.dataset.m);
     else if (act === 'reset') { const e = (document.querySelector('#fLogin [name=email]') || {}).value; if (!e) return toast('Digite seu e-mail no campo acima.'); await sendPasswordResetEmail(auth, e.trim()); toast('Enviamos um link para redefinir a senha.'); }
     else if (act === 'tab') { if (!leave()) return; S.tab = b.dataset.t; ls.set('mp-tab', S.tab); S.detail = null; render(); scrollTo(0, 0); }
@@ -1025,6 +1185,17 @@ document.addEventListener('click', async ev => {
     else if (act === 'portalToggle') { const on = !S.config.portal; await setDoc(doc(db, 'meta', 'config'), { portal: on }, { merge: true }); S.config.portal = on; if (on) { await syncPortal(Object.keys(S.ath)); toast('Painel ligado e atualizado.'); } else toast('Painel desligado.'); }
     else if (act === 'portalSync') { await syncPortal(Object.keys(S.ath)); toast('Painéis atualizados.'); }
     else if (act === 'doImp') await doImport();
+    else if (act === 'preqOk' || act === 'preqOkB') await approveReq(id, act === 'preqOkB');
+    else if (act === 'preqNo') arm(b, async () => { await updateDoc(doc(db, 'preq', id), { status: 'recusado', msg: 'confira o nome, a categoria e a data de nascimento' }); toast('Pedido recusado.'); });
+    else if (act === 'copyGroup') { const txt = `Olá, famílias da Safor! 👋\n\nOs resultados das avaliações físicas e da assiduidade de cada atleta já estão no ar, no MP Performance.\n\n1. Abra: ${location.origin + location.pathname}#pais\n2. Crie seu acesso (nome, e-mail e senha)\n3. Informe o nome completo, a categoria e a data de nascimento do seu filho\n\nEu confiro e libero; o painel abre sozinho na mesma tela. Cada família vê só o próprio filho.\n\nPara instalar como aplicativo:\n• iPhone: Safari › Compartilhar › Adicionar à Tela de Início\n• Android: Chrome › ⋮ › Instalar app\n\nDúvidas, me chamem. Marcio – preparação física`;
+      try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole no grupo.'); } catch (e) { prompt('Copie a mensagem:', txt); } }
+    else if (act === 'reqEdit') { S.reqEdit = true; await reqView(S.reqExtra); S.reqEdit = false; }
+    else if (act === 'reqBack') { reqStop(); S.reqExtra = false; await loadMe(); }
+    else if (act === 'addKid') { S.reqExtra = true; await reqView(true); }
+    else if (act === 'xtraPaste') { S.xtraPaste = !S.xtraPaste; rAdmin(); }
+    else if (act === 'xtraLoad') { xtraLoad(JSON.parse($('#xtraT').value)); S.xtraPaste = false; rAdmin(); }
+    else if (act === 'xtraCancel') { S.xtra = null; rAdmin(); }
+    else if (act === 'xtraSave') await xtraSave();
     else if (act === 'backup') download(`MP_Performance_backup_${today()}.json`, JSON.stringify({ app: 'mp-performance', at: new Date().toISOString(), cats: Object.values(S.cats), athletes: Object.values(S.ath), evals: Object.values(S.evals), sessions: Object.values(S.ses), psessions: Object.values(S.ps), rehab: Object.values(S.rehab), users: Object.values(S.users).map(u => ({ id: u.id, name: u.name, role: u.role, cats: u.cats, athletes: u.athletes })) }), 'application/json');
     // personal
     else if (act === 'pNew') { S.pNew = !S.pNew; rPersonal(); }
@@ -1088,6 +1259,9 @@ document.addEventListener('change', async e => {
     else if (el.id === 'peD' && S.pe) { S.pe.date = el.value || today(); calcP(); }
     else if ((el.id === 'cA' || el.id === 'cB') && S.pAth) { S.cmp[S.pAth] = { ...S.cmp[S.pAth], [el.id === 'cA' ? 'A' : 'B']: el.value }; rPersonal(); }
     else if (el.id === 'pvSel') { S.pv = el.value; portalView(); }
+    else if (el.dataset.preq) { S.preqSel = S.preqSel || {}; S.preqSel[el.dataset.preq] = el.value; rAdmin(); }
+    else if (el.dataset.xrow && S.xtra) { const r = S.xtra.rows[+el.dataset.xrow]; r.athId = el.value; r.score = 1; xtraDup(); rAdmin(); }
+    else if (el.id === 'xtraF' && el.files[0]) { xtraLoad(JSON.parse(await el.files[0].text())); rAdmin(); }
     else if (el.dataset.rid) { const r = S.rehab[el.dataset.rid]; if (!r) return; const k = el.dataset.rc || el.dataset.rn || el.dataset.ra || el.dataset.rb, x = { ...((r.checks || {})[k] || {}) };
       if (el.dataset.rc) x.ok = el.checked; else if (el.dataset.rn) x.v = el.value; else if (el.dataset.ra) x.a = el.value; else x.b = el.value;
       x.date = today(); await updateDoc(doc(db, 'rehab', r.id), { ['checks.' + k]: x }); }
@@ -1099,6 +1273,8 @@ document.addEventListener('submit', async e => {
     if (f.id === 'fLogin') await signInWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass);
     else if (f.id === 'fSetup') await doSetup(d);
     else if (f.id === 'fInvite') await doInvite(d);
+    else if (f.id === 'fPais') await doPaisSignup(d);
+    else if (f.id === 'fReq') await sendReq(d);
     else if (f.id === 'fCat') { const id = d.name.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid(); if (S.cats[id]) return toast('Já existe uma categoria com esse nome.'); await setDoc(doc(db, 'cats', id), { name: d.name.trim(), order: Object.keys(S.cats).length + 1, active: true }); toast('Categoria criada.'); }
     else if (f.id === 'fAth') { const o = { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: d.catId, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: !!d.personal || d.catId === PCAT, active: true };
       if (S.editAth) await updateDoc(doc(db, 'athletes', S.editAth), o); else await setDoc(doc(db, 'athletes', uid()), o);
