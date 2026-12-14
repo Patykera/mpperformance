@@ -112,7 +112,7 @@ const configured = firebaseConfig && firebaseConfig.apiKey && firebaseConfig.api
 let auth = null, db = null;
 if (configured) {
   const app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
+  auth = getAuth(app); auth.languageCode = 'pt-BR'; // e-mails de senha em português
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
   catch (e) { db = initializeFirestore(app, {}); }
   // Só para testes locais (localhost?emu): usa os emuladores do Firebase, nunca o banco real.
@@ -1149,7 +1149,7 @@ document.addEventListener('click', async ev => {
   try {
     if (act === 'logout') { stopSubs(); reqStop(); S.portalNotes = null; S.pnames = null; try { sessionStorage.removeItem('mp-pais'); } catch (e) { } await signOut(auth); }
     else if (act === 'auth') authView(b.dataset.m);
-    else if (act === 'reset') { const e = (document.querySelector('#fLogin [name=email]') || {}).value; if (!e) return toast('Digite seu e-mail no campo acima.'); await sendPasswordResetEmail(auth, e.trim()); toast('Enviamos um link para redefinir a senha.'); }
+    else if (act === 'reset') { const e = ((document.querySelector('#fLogin [name=email]') || {}).value || '').trim().toLowerCase(); if (!e) return toast('Digite seu e-mail no campo E-mail e toque de novo em "Esqueci a senha".'); await sendPasswordResetEmail(auth, e); note(`Se ${e} tiver conta, o link chega em até 5 minutos. Remetente: MP Performance (noreply@mp-performance-5adce.firebaseapp.com). Confira também Spam e Promoções.`); }
     else if (act === 'tab') { if (!leave()) return; S.tab = b.dataset.t; ls.set('mp-tab', S.tab); S.detail = null; render(); scrollTo(0, 0); }
     else if (act === 'det') { S.detail = id || null; S.evEdit = null; render(); if (id) { const d = $('#det'); d && d.scrollIntoView({ behavior: 'smooth' }); loadHealth(id); } }
     else if (act === 'evEdit') { S.evEdit = id || null; render(); const d = $('#det'); d && d.scrollIntoView(); }
