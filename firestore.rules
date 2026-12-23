@@ -1,5 +1,5 @@
 rules_version = '2';
-// MP Performance — regras de acesso do Firestore (versão reforçada, 01/12/2026).
+// MP Performance — regras de acesso do Firestore (versão de 23/12/2026).
 // Cole este conteúdo em: Firebase › Firestore Database › Regras › Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -54,7 +54,7 @@ service cloud.firestore {
             && inviteOk(request.resource.data, uid))
         )
         // Moderador aprova o pedido de acesso de um responsável (link único #pais).
-        || (isMod() && request.resource.data.role == 'pai'
+        || (isMod() && request.resource.data.role in ['pai', 'atleta']
           && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'cats', 'athletes', 'consent', 'createdAt', 'via', 'rel', 'phone'])
           && str(request.resource.data.name, 120) && str(request.resource.data.email, 200)
           && request.resource.data.athletes is list && request.resource.data.cats is list);
@@ -95,7 +95,8 @@ service cloud.firestore {
       allow write: if isMod();
     }
     match /athletes/{id} {
-      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(id);
+      // Família e atleta não leem o cadastro nem as avaliações brutas (peso, dobras, observações): só o resumo em /portal.
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats);
       allow write: if isMod();
     }
 
@@ -105,7 +106,7 @@ service cloud.firestore {
 
     // ---------- avaliações e treinos ----------
     match /evals/{id} {
-      allow read: if isMod() || (isProf() && resource.data.catId in me().cats) || linked(resource.data.athleteId);
+      allow read: if isMod() || (isProf() && resource.data.catId in me().cats);
       allow create: if isMod() || (profOf(request.resource.data.catId) && catMatches(request.resource.data));
       allow update: if isMod() || (profOf(resource.data.catId) && profOf(request.resource.data.catId) && catMatches(request.resource.data));
       allow delete: if isMod() || profOf(resource.data.catId);
@@ -126,7 +127,7 @@ service cloud.firestore {
     }
     // Ficha de saúde: pais preenchem; professor da categoria lê.
     match /health/{ath} {
-      allow read: if isMod() || (isProf() && exists(athRef(ath)) && athCat(ath) in me().cats) || linked(ath);
+      allow read: if isMod() || (isProf() && exists(athRef(ath)) && athCat(ath) in me().cats) || isPai(ath);
       allow write: if isMod() || (isPai(ath)
         && request.resource.data.keys().hasOnly(['lesoes', 'condicoes', 'remedios', 'emerg', 'date', 'by'])
         && optStr(request.resource.data, 'lesoes', 1000) && optStr(request.resource.data, 'condicoes', 1000)

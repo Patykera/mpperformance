@@ -3,6 +3,7 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, writeBatch, getDocs, connectFirestoreEmulator } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
 import { WHO07 } from './who2007.js';
+import { famHTML, storySlides, openStory, sheetHTML, drawCarta, demoData, refOf, plausible, grave } from './familia.js?v=20261223b';
 
 /* ================= utilidades ================= */
 const $ = s => document.querySelector(s);
@@ -13,12 +14,13 @@ const sg = n => n > 0 ? '+' : n < 0 ? '−' : '';
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const today = () => iso(new Date());
 const dt = s => new Date(s + 'T12:00:00');
-const fdate = s => s ? s.split('-').reverse().join('/') : '–';
+const fdate = s => s ? esc(String(s).split('-').reverse().join('/')) : '–';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ageAt = (b, d) => b && d ? (dt(d) - dt(b)) / (365.25 * 864e5) : null;
 const daysAgo = s => Math.round((dt(today()) - dt(s)) / 864e5);
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR');
 const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (e) {} } };
 const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 3200); };
 const note = m => { const n = $('#note'); n.textContent = m || ''; n.hidden = !m; };
@@ -120,8 +122,8 @@ if (configured) {
 }
 function apply(map) { return s => s.docChanges().forEach(ch => { if (ch.type === 'removed') delete map[ch.doc.id]; else map[ch.doc.id] = { id: ch.doc.id, ...ch.doc.data() }; }); }
 function sub(q, fn) { S.unsub.push(onSnapshot(q, s => { fn(s); queue(); }, e => { console.error(e); note('Não foi possível carregar parte dos dados (' + (e.code || 'erro') + ').'); })); }
-function stopSubs() { S.unsub.forEach(u => u()); S.unsub = [];['cats', 'ath', 'evals', 'ses', 'users', 'invites', 'ps', 'rehab', 'notices', 'well', 'inj', 'preq'].forEach(k => S[k] = {}); S.config = {}; }
-function subConfig() { S.unsub.push(onSnapshot(doc(db, 'meta', 'config'), s => { S.config = s.exists() ? s.data() : {}; queue(); }, () => {})); }
+function stopSubs() { S.unsub.forEach(u => u()); S.unsub = [];['cats', 'ath', 'evals', 'ses', 'users', 'invites', 'ps', 'rehab', 'notices', 'well', 'inj', 'preq'].forEach(k => S[k] = {}); S.config = {}; S.cfgOk = false; }
+function subConfig() { S.unsub.push(onSnapshot(doc(db, 'meta', 'config'), s => { S.config = s.exists() ? s.data() : {}; S.cfgOk = true; queue(); }, () => {})); }
 function startSubs() {
   stopSubs(); const me = S.me;
   sub(collection(db, 'cats'), apply(S.cats)); subConfig();
@@ -134,8 +136,18 @@ function startSubs() {
 let qd = 0;
 function queue() { if (qd) return; qd = requestAnimationFrame(() => { qd = 0; if (S.dirty && ['chamada', 'testes', 'personal'].includes(S.tab)) { note('Há dados novos. Salve o que está editando para ver.'); return; } if (!$('#mod').hidden) return; render(); }); }
 
+/* ================= tema: MP Performance (equipe) ou Safor (família e atleta) ================= */
+const ESCUDO = 'safor-escudo.webp', SAFOR_PAGE = document.documentElement.dataset.app === 'safor';
+const BRAND0 = $('.brand').innerHTML, famLink = () => location.origin + location.pathname.replace(/(safor\/)?(index\.html)?$/, '') + 'safor/';
+function theme(mode, sub, full) { // mode: null (MP), 'safor' ou 'mp' (aluno do Personal)
+  document.body.classList.toggle('safor', !!mode); document.body.classList.toggle('mp', mode === 'mp'); view.classList.toggle('fmain', !!full);
+  $('.brand').innerHTML = mode === 'safor' ? `<img src="${ESCUDO}" alt="" width="46" height="46"><div><b>Safor Academy Brasil</b><span>${esc(sub || '')}</span></div>` : BRAND0;
+}
+const famTheme = sub => theme(PAIS() || SAFOR_PAGE ? 'safor' : null, sub);
+
 /* ================= autenticação ================= */
 async function boot() {
+  if (DEMO) return demoView();
   if (!configured) { view.innerHTML = `<section class="card auth"><h2>Configuração pendente</h2><p>Falta colar o firebaseConfig no arquivo config.js.</p></section>`; return; }
   onAuthStateChanged(auth, async u => {
     S.user = u; S.me = null;
@@ -145,24 +157,26 @@ async function boot() {
   });
 }
 async function loadMe() {
+  S.portalNotes = null;
   try {
     const s = await getDoc(doc(db, 'users', S.user.uid));
     if (!s.exists()) { S.me = null; S.reqExtra = false; return reqView(false); }
     S.me = { id: s.id, ...s.data() };
     if (S.me.role === 'inativo') { view.innerHTML = `<section class="card auth"><h2>Acesso desativado</h2><p>Fale com o Marcio para liberar de novo.</p><button data-act="logout">Sair</button></section>`; return; }
-    if (S.me.role === 'atleta' || S.me.role === 'pai') { reqStop(); stopSubs(); subConfig(); shell(); return portalView(); }
+    if (S.me.role === 'atleta' || S.me.role === 'pai') { reqStop(); stopSubs(); subConfig(); const papel = S.me.role; S.unsub.push(onSnapshot(doc(db, 'users', S.user.uid), x => { if (x.exists() && x.data().role !== papel) loadMe(); }, () => {})); shell(); return portalView(); }
     startSubs(); shell(); render();
   } catch (e) { console.error(e); view.innerHTML = `<section class="card auth"><h2>Sem conexão</h2><p>Não consegui carregar seu perfil. Verifique a internet e recarregue.</p></section>`; }
 }
 async function authView(mode) {
   let setup = true;
   try { setup = (await getDoc(doc(db, 'meta', 'setup'))).exists(); } catch (e) { setup = true; }
-  mode = mode || (!setup ? 'setup' : PAIS() ? 'pais' : 'login');
+  mode = mode || (!setup ? 'setup' : PAIS() || SAFOR_PAGE ? 'pais' : 'login');
+  famTheme('Área da família e do atleta');
   const f = (n, l, t = 'text', x = '') => `<label>${l}<input name="${n}" type="${t}" required ${x}></label>`;
   view.innerHTML = `<section class="card auth">
    ${mode === 'setup' ? `<h2>Configuração inicial</h2><p class="muted">Crie a conta do moderador. Só a primeira conta criada vira moderador.</p><form id="fSetup" class="grid">${f('name', 'Seu nome')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar moderador</button></form>` : ''}
-   ${mode === 'pais' ? `<span class="eyebrow" style="color:var(--skyd)">Área dos pais · Safor</span><h2>Resultados do seu filho</h2><p class="muted">Presença, avaliações físicas e evolução, direto no celular. Crie seu acesso (uma vez só):</p><form id="fPais" class="grid">${f('name', 'Seu nome', 'text', 'autocomplete="name" maxlength="120"')}${f('email', 'Seu e-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar acesso</button></form>
-     <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="login">Já tenho acesso</button></div>` : ''}
+   ${mode === 'pais' ? `<h2>Acompanhe a evolução do seu atleta</h2><p class="muted">Presença, testes físicos e recados da comissão, no celular. Crie seu acesso uma vez só.</p><form id="fPais" class="grid">${f('name', 'Seu nome', 'text', 'autocomplete="name" maxlength="120"')}${f('email', 'Seu e-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}<button class="pri full">Criar acesso</button></form>
+     <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="login">Já tenho acesso</button></div><p class="hint">Quer ver antes como é? <a href="safor/?demo=pai">Demonstração para pais</a> · <a href="safor/?demo=atleta">para atletas</a></p>` : ''}
    ${mode === 'login' ? `<h2>Entrar</h2><form id="fLogin" class="grid">${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Senha', 'password', 'autocomplete="current-password"')}<button class="pri full">Entrar</button></form>
      <div class="actions" style="margin-top:12px"><button data-act="auth" data-m="pais">Sou pai/mãe: criar acesso</button><button data-act="auth" data-m="invite">Tenho um código de convite</button><button data-act="reset">Esqueci a senha</button></div>` : ''}
    ${mode === 'invite' ? `<h2>Criar conta com convite</h2><form id="fInvite" class="grid">${f('code', 'Código do convite', 'text', 'autocapitalize="characters"')}${f('name', 'Nome completo')}${f('email', 'E-mail', 'email', 'autocomplete="email"')}${f('pass', 'Crie uma senha (mín. 8)', 'password', 'minlength="8" autocomplete="new-password"')}
@@ -223,7 +237,7 @@ const PAIS = () => { try { return sessionStorage.getItem('mp-pais') === '1'; } c
 let PREF = null;
 try { const h = location.hash.match(/^#pe=([A-Za-z0-9_-]+)/); if (h) { const b = atob(h[1].replace(/-/g, '+').replace(/_/g, '/')); PREF = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); sessionStorage.setItem('mp-pref', JSON.stringify(PREF)); history.replaceState(null, '', location.pathname); } else { const x = sessionStorage.getItem('mp-pref'); if (x) PREF = JSON.parse(x); } } catch (e) { PREF = null; }
 async function applyPrefill() {
-  const p = PREF; PREF = null; sessionStorage.removeItem('mp-pref'); if (!p || !p.ath || !p.ath.name || !p.v) return;
+  const p = PREF; PREF = null; ss.del('mp-pref'); if (!p || !p.ath || !p.ath.name || !p.v) return;
   const norm = x => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   let a = Object.values(S.ath).find(x => norm(x.name) === norm(p.ath.name));
   if (!a) { const id = uid(), o = { name: p.ath.name, birth: p.ath.birth || null, sex: p.ath.sex === 'M' ? 'M' : 'F', catId: PCAT, pos: p.ath.pos || '', dom: p.ath.dom || 'Direita', obs: p.ath.obs || '', personal: true, active: true }; await setDoc(doc(db, 'athletes', id), o); a = S.ath[id] = { id, ...o }; }
@@ -237,6 +251,7 @@ function render() {
   if (PREF && S.me.role === 'mod' && Object.keys(S.ath).length) { applyPrefill().catch(e => toast(errMsg(e))); return; }
   shell();
   if (S.me.role === 'atleta' || S.me.role === 'pai') return portalView();
+  if (document.body.classList.contains('safor')) theme(null);
   if (S.tab === 'admin' && S.me.role === 'mod') return rAdmin();
   if (S.tab === 'personal' && S.me.role === 'mod') return rPersonal();
   if (!S.cat) { view.innerHTML = `<section class="card empty"><h2>Nenhuma categoria</h2><p>${S.me.role === 'mod' ? 'Crie a primeira categoria ou importe a planilha da Safor em Administração.' : 'O Marcio ainda não liberou nenhuma categoria para você.'}</p>${S.me.role === 'mod' ? '<button class="pri" data-act="tab" data-t="admin">Ir para Administração</button>' : ''}</section>`; return; }
@@ -436,7 +451,7 @@ function bolData(a) {
   const anth = ev.slice().reverse().find(e => e.v.peso && e.v.est), d = anth ? derive(a, anth) : {}, age = ageAt(a.birth, today());
   const tests = ALL.filter(t => t.b !== 0 && ev.some(e => e.v[t.k] != null)).map(t => {
     const has = ev.filter(e => e.v[t.k] != null), v1 = has[0].v[t.k], vl = has[has.length - 1].v[t.k], evo = has.length > 1 && v1 ? (vl - v1) / Math.abs(v1) * 100 : null;
-    const teamV = team.map(x => { const h = athEvals(x.id).filter(e => e.v[t.k] != null).pop(); return h ? h.v[t.k] : null; }).filter(v => v != null);
+    const teamV = team.map(x => { const h = athEvals(x.id).filter(e => plausible(t.k, e.v[t.k])).pop(); return h ? h.v[t.k] : null; }).filter(v => v != null);
     const avg = avgOf(teamV), pos = teamV.filter(v => t.b < 0 ? v < vl : v > vl).length + 1;
     return { t, v1, vl, evo, good: evo != null && evo * t.b > 0, avg, rank: teamV.length >= 2 ? `${pos}º de ${teamV.length}` : '–', idx: avg ? (t.b < 0 ? avg / vl : vl / avg) * 100 : null };
   });
@@ -547,7 +562,7 @@ async function saveSes() {
   const rows = {}; Object.entries(d.rows).forEach(([id, r]) => { if (!r.p && r.pse == null) return; const o = { p: r.p || 'P' }; if (r.pse != null && o.p === 'P') o.pse = r.pse; if (r.min != null && o.p === 'P') o.min = r.min; if (r.obs) o.obs = r.obs; rows[id] = o; });
   if (!Object.keys(rows).length) return toast('Marque a presença de pelo menos um atleta.');
   await setDoc(doc(db, 'sessions', d.key), { catId: d.cat, date: d.date, type: d.type, min, obs: d.obs || '', rows, updatedBy: S.user.uid, updatedAt: Date.now() });
-  S.dirty = false; d.exists = true; toast('Chamada e PSE salvas.'); syncPortal(catAth(d.cat).map(a => a.id)); render();
+  S.dirty = false; d.exists = true; toast('Chamada e PSE salvas.'); syncQuiet(catAth(d.cat).map(a => a.id)); render();
 }
 
 /* ================= testes em lote ================= */
@@ -583,7 +598,7 @@ async function saveTests() {
     b.set(doc(db, 'evals', id), { athleteId: a.id, catId: a.catId, date: t.date, v, obs: old && old.obs || '', updatedBy: S.user.uid, updatedAt: Date.now() }); n++;
   });
   if (!n) return toast('Nada novo para salvar.');
-  await b.commit(); S.dirty = false; t.rows = null; toast(`${n} avaliação(ões) salva(s).`); syncPortal(catAth(S.cat).map(a => a.id)); render();
+  await b.commit(); S.dirty = false; t.rows = null; toast(`${n} avaliação(ões) salva(s).`); syncQuiet(catAth(S.cat).map(a => a.id)); render();
 }
 async function moveEvals(list, newDate) {
   const b = writeBatch(db); let n = 0;
@@ -624,7 +639,7 @@ async function mergeAth(keepId, dropId) {
   const upd = { obs: [keep.obs, `Juntado com o cadastro "${drop.name}".`].filter(Boolean).join(' ') }; if (!keep.birth && drop.birth) upd.birth = drop.birth; if (drop.personal) upd.personal = true;
   ops.push(b => b.update(doc(db, 'athletes', keepId), upd)); ops.push(b => b.delete(doc(db, 'athletes', dropId))); ops.push(b => b.delete(doc(db, 'portal', dropId)));
   for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); ops.slice(i, i + 400).forEach(f => f(b)); await b.commit(); }
-  toast(`${drop.name} foi juntado em ${keep.name}.`);
+  resync(keep.catId); toast(`${drop.name} foi juntado em ${keep.name}.`);
 }
 
 /* ================= exportar Excel ================= */
@@ -894,7 +909,7 @@ function drawA() { const c = $('#ac'); if (!c || !M) return; const g = c.getCont
 /* ================= painel de atletas e pais (fase 2, ligado em Administração) ================= */
 function teamStats(catId) {
   const st = {}; if (!catId || catId === PCAT) return st;
-  ALL.forEach(t => { const vals = catAth(catId).map(a => { const e = athEvals(a.id).filter(x => x.v[t.k] != null).pop(); return e ? e.v[t.k] : null; }).filter(v => v != null); if (vals.length >= 3) st[t.k] = vals; });
+  ALL.forEach(t => { const vals = catAth(catId).map(a => { const e = athEvals(a.id).filter(x => plausible(t.k, x.v[t.k])).pop(); return e ? e.v[t.k] : null; }).filter(v => v != null); if (vals.length >= 6) st[t.k] = vals; });
   return st;
 }
 async function syncPortal(ids) {
@@ -902,118 +917,95 @@ async function syncPortal(ids) {
   const stats = {}; const b = writeBatch(db); let n = 0;
   ids.forEach(id => { const a = S.ath[id]; if (!a) return; stats[a.catId] = stats[a.catId] || teamStats(a.catId);
     const m = metrics(a), ev = athEvals(id), w = weeksOf(loadsOf(a));
-    const tests = ALL.map(t => { const has = ev.filter(e => e.v[t.k] != null); if (!has.length) return null; const last = has[has.length - 1], prev = has.length > 1 ? has[has.length - 2] : null, vals = stats[a.catId][t.k];
-      let pct = null, avg = null; if (vals) { avg = vals.reduce((x, y) => x + y, 0) / vals.length; const below = vals.filter(v => t.b < 0 ? v > last.v[t.k] : v < last.v[t.k]).length; pct = Math.round(below / vals.length * 100); }
-      return { k: t.k, l: t.l, u: t.u, d: t.d, b: t.b, val: last.v[t.k], date: last.date, prev: prev ? prev.v[t.k] : null, avg, pct }; }).filter(Boolean);
-    b.set(doc(db, 'portal', id), { catId: a.catId, name: a.name, catName: S.cats[a.catId] ? S.cats[a.catId].name : '', age: a.birth ? Math.floor(ageAt(a.birth, today())) : null, assid: a.assid || null, coach: a.coach || null, updatedAt: Date.now(), freq: m.freq, P: m.P, F: m.F, J: m.J, acute: m.acute, chronic: m.chronic, acwr: m.acwr, weeks: w.map(x => ({ ms: x.ms, sum: x.sum })), tests, mat: m.d.mat || null, apvc: m.d.apvc ?? null }); n++; });
-  if (n) { try { await b.commit(); } catch (e) { console.error(e); } }
+    const L = loadsOf(a).filter(r => r.p === 'P' && r.pse != null), wk = {}; L.forEach(r => { const k = mondayOf(r.date), x = wk[k] = wk[k] || { ms: k, sum: 0, n: 0 }; x.sum += r.pse * (r.min || 0); x.n++; });
+    // Família e atleta não recebem peso, dobras, perímetros nem rótulo de maturação (exceto medidas do Personal).
+    const tests = ALL.filter(t => t.b !== 0 || t.k === 'est' || a.catId === PCAT).map(t => { const all = ev.filter(e => e.v[t.k] != null); if (!all.length) return null;
+      const last = all[all.length - 1], chk = !plausible(t.k, last.v[t.k]); if (chk) return { k: t.k, l: t.l, u: t.u, d: t.d, b: t.b, chk: true, date: last.date };
+      const has = all.filter(e => plausible(t.k, e.v[t.k])), prev = has.length > 1 ? has[has.length - 2] : null, val = last.v[t.k], vals = stats[a.catId][t.k];
+      let pct = null, avg = null, lo = null, hi = null; if (vals) { avg = avgOf(vals); lo = Math.min(...vals); hi = Math.max(...vals); const below = vals.filter(v => t.b < 0 ? v > val : v < val).length; pct = Math.round(below / vals.length * 100); }
+      return { k: t.k, l: t.l, u: t.u, d: t.d, b: t.b, val, date: last.date, prev: prev ? prev.v[t.k] : null, prevDate: prev ? prev.date : null, avg, pct, lo, hi, ref: refOf(t.k, val, ageAt(a.birth, last.date), a.sex) }; }).filter(Boolean);
+    const age = a.birth ? Math.floor(ageAt(a.birth, today())) : null;
+    b.set(doc(db, 'portal', id), { v: 2, catId: a.catId, name: a.name, catName: S.cats[a.catId] ? S.cats[a.catId].name : '', pos: a.pos || '', age: age != null && age >= 7 && age <= 60 ? age : null, assid: a.assid || null, catAssid: catAth(a.catId).some(x => x.assid), coach: a.coach || null, updatedAt: Date.now(), freq: m.freq, P: m.P, F: m.F, J: m.J, acute: m.acute, chronic: m.chronic, acwr: m.acwr, weeks: w.map(x => ({ ms: x.ms, sum: x.sum })), season: L.length ? { n: L.length, pse: avgOf(L.map(r => r.pse)), weeks: Object.values(wk).sort((x, y) => x.ms.localeCompare(y.ms)).slice(-20) } : null, tests }); n++; });
+  if (n) await b.commit();
 }
-/* ================= painel dos pais (entrega de resultados) ================= */
-const TDESC = { peso: 'Peso corporal', est: 'Altura', sent: 'Altura sentado (usada para estimar a maturação)', wells: 'Flexibilidade da parte de trás das pernas e da lombar', sh: 'Potência das pernas: salto à frente', quad: 'Agilidade e mudança de direção', vo2: 'Resistência aeróbia (o "fôlego")', leger: 'Resistência: estágio alcançado no vai e vem de 20 m', cmj: 'Impulsão vertical: potência das pernas', sj: 'Impulsão vertical sem contramovimento', cmjd: 'Impulsão só com a perna direita', cmje: 'Impulsão só com a perna esquerda', s10: 'Arranque: velocidade nos primeiros 10 m', s20: 'Velocidade em 20 m', prd: 'Força de pegada (mão direita)', pre: 'Força de pegada (mão esquerda)', dfd: 'Mobilidade do tornozelo direito', dfe: 'Mobilidade do tornozelo esquerdo' };
-const MATTXT = { Precoce: 'Maturação adiantada para a idade: hoje o corpo ajuda; o foco é técnica e tomada de decisão para quando os colegas alcançarem.', Normal: 'Maturação dentro do esperado para a idade.', Atrasado: 'Maturação mais tardia que a média: é normal e não define o futuro. A vantagem física costuma chegar depois; consistência nos treinos é o que mais pesa.' };
-const ACLS = { Excelente: ['g', 'Compromisso exemplar com os treinos. Continue assim!'], Boa: ['g', 'Boa regularidade. Dá para chegar a 90% ou mais.'], Regular: ['m', 'Abaixo da meta de 80%. Cada treino conta para a evolução.'], Preocupante: ['r', 'Frequência abaixo de 70%: vamos conversar sobre como garantir a presença nos treinos.'] };
-const NOTAS = [['tecnica', 'Técnica'], ['tatica', 'Tática'], ['fisico', 'Físico'], ['mental', 'Mental / foco'], ['comportamento', 'Comportamento'], ['compromisso', 'Compromisso']];
-function portalSummary(P) {
-  const out = [], A = P.assid, T = (P.tests || []).filter(t => t.b !== 0);
-  if (A) out.push(`<b>Assiduidade ${fmt(A.pct, 1)}%</b> (${esc(A.cls)}) de ${esc(A.period || 'jun–nov')}. Média da categoria: ${fmt(A.catAvg, 1)}%. Meta Safor: ${A.goal || 80}%.`);
-  const top = T.filter(t => t.pct != null && t.pct >= 60).sort((a, b) => b.pct - a.pct).slice(0, 2);
-  if (top.length) out.push(`<b>Destaques:</b> ${top.map(t => `${esc(t.l)} (melhor que ${t.pct}% da turma)`).join('; ')}.`);
-  const up = T.filter(t => t.prev != null && (t.val - t.prev) * t.b > 0);
-  if (up.length) out.push(`<b>Evoluiu desde a avaliação anterior em:</b> ${up.map(t => esc(t.l)).join(', ')}.`);
-  const low = T.filter(t => t.pct != null && t.pct < 40).sort((a, b) => a.pct - b.pct).slice(0, 2);
-  if (low.length) out.push(`<b>Para desenvolver (ainda abaixo da média da turma):</b> ${low.map(t => esc(t.l)).join(' e ')}. É o foco das próximas semanas.`);
-  if (P.mat && MATTXT[P.mat]) out.push(MATTXT[P.mat]);
-  return out;
-}
-function assidCard(A) {
-  const [c, txt] = ACLS[A.cls] || ['n', ''], tot = A.P + A.F + A.FJ + (A.DM || 0) || 1, seg = (n, cl, l) => n ? `<i class="${cl}" style="width:${(n / tot * 100).toFixed(1)}%" title="${l}: ${n}"></i>` : '';
-  return `<section class="card"><div class="ch"><h2>Assiduidade</h2><span class="muted">${esc(A.period || '')}${A.source ? ' · registro do ' + esc(A.source) : ''}</span></div>
-   <div class="asg"><div class="asn"><b>${fmt(A.pct, 1)}%</b><span class="v ${c}">${esc(A.cls)}</span></div><p>${txt}</p></div>
-   <div class="abar">${seg(A.P, 'p', 'Presenças')}${seg(A.F, 'f', 'Faltas')}${seg(A.FJ, 'j', 'Faltas justificadas')}${seg(A.DM, 'd', 'Departamento médico')}</div>
-   <div class="alg"><span><i class="p"></i>${A.P} presenças</span><span><i class="f"></i>${A.F} faltas</span><span><i class="j"></i>${A.FJ} justificadas</span>${A.DM ? `<span><i class="d"></i>${A.DM} dep. médico</span>` : ''}</div>
-   <div class="pbar big"><i style="width:${Math.min(100, A.pct)}%"></i>${A.catAvg != null ? `<s style="left:${A.catAvg}%" title="Média da categoria"></s>` : ''}<s class="goal" style="left:${A.goal || 80}%" title="Meta"></s></div>
-   <small class="pl">Média da categoria: ${fmt(A.catAvg, 1)}% · Meta Safor: ${A.goal || 80}% · ${A.ses} treinos/atividades no período</small>
-   <p class="hint">Assiduidade = presenças ÷ (presenças + faltas + faltas justificadas). Afastamento pelo departamento médico não conta como falta.</p></section>`;
-}
-function coachCard(C) {
-  const notas = NOTAS.filter(([k]) => C.notas && C.notas[k] != null);
-  const stats = [['Jogos', C.jogos], ['Minutos', C.minutos], ['Gols', C.gols], ['Assist.', C.assist], ['Convocações', C.convoc]].filter(x => x[1] != null && x[1] !== '');
-  return `<section class="card"><div class="ch"><h2>Avaliação da comissão técnica</h2><span class="muted">${esc(C.por || '')}</span></div>
-   ${C.posicao ? `<p class="muted" style="margin-top:0">Posição: <b>${esc(C.posicao)}</b></p>` : ''}
-   ${stats.length ? `<div class="kpis">${stats.map(([l, v]) => `<div class="chip"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
-   ${notas.length ? `<div class="notas">${notas.map(([k, l]) => `<div><span>${l}</span><div class="dots">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= C.notas[k] ? 'on' : ''}"></i>`).join('')}</div></div>`).join('')}</div><p class="hint">Notas de 1 a 5 dadas pela comissão técnica.</p>` : ''}
-   ${C.fortes ? `<h3>Pontos fortes</h3><p>${esc(C.fortes)}</p>` : ''}${C.melhorar ? `<h3>O que melhorar</h3><p>${esc(C.melhorar)}</p>` : ''}${C.meta ? `<h3>Meta para o próximo ciclo</h3><p>${esc(C.meta)}</p>` : ''}${C.comentario ? `<h3>Recado do treinador</h3><p>${esc(C.comentario)}</p>` : ''}</section>`;
-}
+const syncQuiet = ids => syncPortal(ids).catch(e => { console.error(e); toast('Salvo, mas o painel das famílias não atualizou. Toque em "Atualizar painéis agora" em Administração.'); });
+const resync = c => { if (c) setTimeout(() => syncQuiet(catAth(c).map(a => a.id)), 900); };
+/* ================= painel da família e do atleta (telas em familia.js) ================= */
 async function portalView() {
-  const me = S.me, ids = me.athletes || [], first = esc((me.name || '').split(' ')[0]), pai = me.role === 'pai';
-  if (!S.config.portal) { view.innerHTML = `<section class="hero"><span class="eyebrow">MP Performance</span><h1>Olá, ${first}!</h1><p class="hstat mid">Seu acesso está liberado. O painel com os resultados abre assim que o Marcio publicar.</p></section>`; return; }
+  const me = S.me, ids = me.athletes || [], first = esc((me.name || '').split(' ')[0]), pai = me.role === 'pai', sub = pai ? 'Área da família' : 'Área do atleta', mk = (me.cats || []).length && (me.cats || []).every(c => c === PCAT) ? 'mp' : 'safor';
+  if (!S.cfgOk) { theme(mk, sub); view.innerHTML = '<section class="card empty">Carregando…</section>'; return; }
+  if (!S.config.portal) { theme(mk, sub); view.innerHTML = `<section class="card auth"><h2>Olá, ${first}!</h2><p>Seu acesso está liberado. O painel com os resultados abre assim que a comissão publicar.</p></section>`; return; }
   S.pv = ids.includes(S.pv) ? S.pv : ids[0];
-  if (!S.pv) { view.innerHTML = `<section class="card"><p>Nenhum atleta vinculado a esta conta. Fale com o Marcio.</p></section>`; return; }
-  S.pnames = S.pnames || {};
-  await Promise.all(ids.filter(i => !S.pnames[i] || i === S.pv).map(async i => { try { const s = await getDoc(doc(db, 'portal', i)); if (s.exists()) S.pnames[i] = s.data(); } catch (e) { } }));
-  const P = S.pnames[S.pv] || null; let H = null;
-  if (pai) { try { const s = await getDoc(doc(db, 'health', S.pv)); H = s.exists() ? s.data() : null; } catch (e) { } }
+  if (!S.pv) { theme(mk, sub); view.innerHTML = `<section class="card auth"><h2>Falta ligar o atleta</h2><p>Nenhum atleta está ligado a esta conta. Fale com o Marcio.</p></section>`; return; }
+  let falhou = false; S.pnames = S.pnames || {}; const pv = S.pv, get = async (c, i) => { try { const s = await getDoc(doc(db, c, i)); return s.exists() ? s.data() : null; } catch (e) { return c === 'wellness' ? null : undefined; } };
+  const [H, W] = await Promise.all([pai ? get('health', pv) : null, get('wellness', `${pv}_${today()}`), ...ids.filter(i => !S.pnames[i] || i === pv).map(async i => { const d = await get('portal', i); if (d) S.pnames[i] = d; else if (d === undefined && i === pv && !S.pnames[i]) falhou = true; })]);
+  if (S.pv !== pv) return;
   if (!S.portalNotes) { S.portalNotes = {}; (me.cats || []).forEach(c => S.unsub.push(onSnapshot(query(collection(db, 'notices'), where('catId', '==', c)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') delete S.portalNotes[ch.doc.id]; else S.portalNotes[ch.doc.id] = ch.doc.data(); }); const nb = $('#pNotes'); if (nb) nb.innerHTML = notesHTML(); }, () => {}))); }
-  const wk = P && P.weeks ? P.weeks.slice().reverse() : [], z = acwrZone(P && P.acwr), A = P && P.assid, C = P && P.coach;
-  const tests = P ? (P.tests || []) : [], scored = tests.filter(t => t.b !== 0 && t.pct != null), above = scored.filter(t => t.pct >= 50).length, anth = tests.filter(t => t.b === 0), perf = tests.filter(t => t.b !== 0);
-  const sum = P ? portalSummary(P) : [], ringV = A ? A.pct : P && P.freq, ringL = A ? 'assiduidade' : 'presença';
-  const rate = (n, l, lo, hi) => `<div class="rate"><span>${l}</span><div class="rbtn">${[1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="${n}" value="${v}"${v === 3 ? ' checked' : ''}><i>${v}</i></label>`).join('')}</div><small><span>${lo}</span><span>${hi}</span></small></div>`;
-  const tcard = t => { const d = t.prev != null ? t.val - t.prev : null, good = d != null && t.b !== 0 && d * t.b > 0, bad = d != null && t.b !== 0 && d * t.b < 0;
-    return `<div class="tcard"><span>${esc(t.l)}</span><b>${fmt(t.val, t.d)} <small>${esc(t.u)}</small></b>${TDESC[t.k] ? `<small class="td">${TDESC[t.k]}</small>` : ''}${d == null ? '<em class="dl n">primeira avaliação</em>' : `<em class="dl ${t.b === 0 ? 'n' : good ? 'g' : bad ? 'r' : 'n'}">${d > 0 ? '▲' : d < 0 ? '▼' : '•'} ${fmt(Math.abs(d), t.d)} ${esc(t.u)} vs. anterior${t.b === 0 ? '' : good ? ' · melhorou' : bad ? ' · caiu' : ''}</em>`}
-     ${t.pct != null && t.b !== 0 ? `<div class="pbar"><i style="width:${Math.max(3, t.pct)}%"></i><s style="left:50%"></s></div><small class="pl">Melhor que ${t.pct}% da turma</small>` : t.avg != null ? `<small class="pl">Média da turma: ${fmt(t.avg, t.d)} ${esc(t.u)}</small>` : ''}</div>`; };
-  view.innerHTML = `${ids.length > 1 || pai ? `<div class="actions noprint" style="justify-content:flex-end;margin-bottom:8px">${ids.length > 1 ? `<select id="pvSel" aria-label="Atleta" style="flex:1;max-width:320px">${ids.map((i, n) => `<option value="${esc(i)}"${i === S.pv ? ' selected' : ''}>${esc(S.pnames[i] ? S.pnames[i].name : 'Atleta ' + (n + 1))}</option>`).join('')}</select>` : ''}${pai ? '<button class="sm" data-act="addKid">+ Outro filho</button>' : ''}</div>` : ''}
-  <div id="boletim">
-  <section class="hero"><div class="hero-top"><div><span class="eyebrow">${pai ? 'Resultados do atleta' : 'Meu painel'}${P && P.catName ? ' · ' + esc(P.catName) : ''}${P && P.updatedAt ? ' · atualizado em ' + fdate(iso(new Date(P.updatedAt))) : ''}</span><h1>${esc(P ? P.name : 'Meu painel')}</h1>
-    ${P ? `<p class="hstat ${A ? (ACLS[A.cls] || ['n'])[0] === 'g' ? 'ok' : (ACLS[A.cls] || ['n'])[0] === 'r' ? 'bad' : 'mid' : z.c === 'g' ? 'ok' : z.c === 'r' ? 'bad' : 'mid'}">${P.age != null ? P.age + ' anos · ' : ''}${A ? 'Assiduidade ' + esc(A.cls.toLowerCase()) : z.t}</p>` : ''}</div>${P && ringV != null ? ring(ringV, ringL) : ''}</div>
-   ${P ? `<div class="tiles">${A ? `<div class="tile"><span>Assiduidade</span><b>${fmt(A.pct, 0)}<small>%</small></b><em class="dl n">média da categoria ${fmt(A.catAvg, 0)}%</em></div>` : `<div class="tile"><span>Presenças · 28 dias</span><b>${P.P ?? 0}</b><em class="dl n">${P.F ?? 0} falta(s)</em></div>`}
-    <div class="tile"><span>Testes acima da média</span><b>${above}<small>/${scored.length}</small></b><em class="dl n">comparado à turma</em></div>
-    ${P.mat ? `<div class="tile"><span>Maturação</span><b>${esc(P.mat)}</b><em class="dl n">${P.apvc != null ? 'pico de crescimento ~' + fmt(P.apvc, 1) + ' anos' : ''}</em></div>` : ''}
-    ${P.acute ? `<div class="tile"><span>Carga da semana</span><b>${fmt(P.acute, 0)}<small> u.a.</small></b><em class="dl ${z.c}">${P.acwr == null ? 'sem histórico' : fmt(P.acwr, 2) + '× o habitual'}</em></div>` : ''}</div>` : '<p class="hstat mid">Ainda não há dados. Eles aparecem depois do primeiro treino ou avaliação.</p>'}</section>
-  ${sum.length ? `<section class="card"><div class="ch"><h2>Resumo</h2><span class="muted">o que os números dizem</span></div><ul class="sumlist">${sum.map(s => `<li>${s}</li>`).join('')}</ul></section>` : ''}
-  ${A ? assidCard(A) : ''}
-  ${C ? coachCard(C) : ''}
-  ${perf.length ? `<section class="card"><div class="ch"><h2>Testes físicos</h2><span class="muted">vs. avaliação anterior e vs. turma</span></div><div class="tcards">${perf.map(tcard).join('')}</div><p class="hint">A barra mostra a posição em relação à turma; o traço no meio é a média. Ninguém é comparado pelo nome.</p></section>` : ''}
-  ${anth.length ? `<section class="card"><div class="ch"><h2>Crescimento</h2><span class="muted">medidas do corpo</span></div><div class="tcards">${anth.map(tcard).join('')}</div>${P.mat && MATTXT[P.mat] ? `<p class="hint">${MATTXT[P.mat]}</p>` : ''}</section>` : ''}
-  ${wk.some(w => w.sum) ? `<section class="card"><div class="ch"><h2>Carga semanal</h2><span class="muted">PSE × minutos</span></div>${vbars(wk, w => w.sum, w => w.sum ? fmt(w.sum, 0) : '', w => fdate(w.ms).slice(0, 5), (w) => w === wk[wk.length - 1] ? 'cur' : '')}
-    <p class="hint">Cada barra é uma semana. Subidas bruscas aumentam o risco de lesão: o preparador acompanha isso.</p></section>` : ''}
-  <p class="pfoot">Safor Academy · Preparação física: Marcio Patyk · MP Performance</p>
-  </div>
-  <div class="actions noprint" style="margin:4px 0 14px"><button class="pri" data-act="bolPrint">Baixar PDF / imprimir</button></div>
-  <section class="card noprint"><div class="ch"><h2>Avisos</h2></div><div id="pNotes">${notesHTML()}</div></section>
-  <details class="card noprint"><summary><b>Dia a dia: como ${pai ? 'o atleta está' : 'você está'} hoje?</b></summary>
-   <form id="fWell" class="wform" style="margin-top:10px">${rate('sono', 'Sono', 'dormi mal', 'dormi muito bem')}${rate('fadiga', 'Disposição', 'muito cansado', 'cheio de energia')}${rate('dor', 'Dor muscular', 'muita dor', 'sem dor')}${rate('estresse', 'Tranquilidade', 'muito estressado', 'tranquilo')}${rate('humor', 'Humor', 'péssimo', 'ótimo')}<div class="actions"><button class="pri">Enviar</button></div></form></details>
-  <details class="card noprint"><summary><b>Sentiu dor ou se machucou?</b></summary><form id="fInj" class="grid" style="margin-top:10px"><label>Onde<input name="local" required placeholder="Ex.: tornozelo direito"></label><label>Intensidade (0–10)<input name="intensidade" inputmode="numeric" required></label><label class="full">O que aconteceu<textarea name="obs" rows="2"></textarea></label><div class="full actions"><button class="pri">Avisar o preparador</button></div></form></details>
-  ${pai ? `<details class="card noprint"${H ? '' : ' open'}><summary><b>Ficha de saúde</b> ${H ? `<span class="v g">preenchida em ${fdate(H.date)}</span>` : '<span class="v m">pendente</span>'}</summary><form id="fHealth" class="grid" style="margin-top:10px"><label class="full">Lesões ou cirurgias (qual e quando)<textarea name="lesoes" rows="2">${esc(H && H.lesoes)}</textarea></label><label class="full">Asma, alergias ou outras condições<textarea name="condicoes" rows="2">${esc(H && H.condicoes)}</textarea></label><label class="full">Remédios em uso<input name="remedios" value="${esc(H && H.remedios)}"></label><label class="full">Contato de emergência (nome e telefone)<input name="emerg" value="${esc(H && H.emerg)}"></label><div class="full actions"><button class="pri">Salvar ficha</button></div></form></details>` : ''}`;
+  const P = S.pnames[pv] || null;
+  if (!P && falhou) { theme(mk, sub); view.innerHTML = '<section class="card auth"><h2>Sem conexão</h2><p>Não consegui carregar os resultados agora. Confira a internet e tente de novo.</p><button class="pri" data-act="freload">Tentar de novo</button></section>'; return; }
+  if (!P) { theme(mk, sub); view.innerHTML = `<section class="card auth"><h2>Quase lá</h2><p>Ainda não há resultados publicados para este atleta. Eles aparecem aqui depois da primeira avaliação.</p>${pai ? '<button data-act="addKid">Adicionar outro filho</button>' : ''}</section>`; return; }
+  const same = S.fam && S.fam.pv === pv && !S.fam.demo ? S.fam : {};
+  S.fam = { P, H, W, I: same.I || null, redo: false, uid: S.user.uid, role: me.role, ids, names: S.pnames, pv }; drawFam();
+  const key = `mp-hist-${S.user.uid}-${pv}`; if (!ls.get(key)) { ls.set(key, '1'); famStory(); }
+}
+const famCrest = P => P.catId === PCAT ? 'icon-192.png' : ESCUDO;
+function drawFam(focus) {
+  const f = S.fam; if (!f) return; theme(f.P.catId === PCAT ? 'mp' : 'safor', f.role === 'pai' ? 'Área da família' : 'Área do atleta', true);
+  view.innerHTML = famHTML({ ...f, tab: S.ftab || 'inicio', crest: famCrest(f.P), notes: Object.keys(S.portalNotes || {}).length ? notesHTML() : '' });
+  if (focus) { scrollTo(0, 0); const b = view.querySelector('.ftabs [aria-current]'); b && b.focus({ preventScroll: true }); }
+}
+function famStory() { const f = S.fam, s = storySlides(f.P, f.role, famCrest(f.P)); if (s.length > 2 && !document.querySelector('.fstory')) openStory(s); }
+const TITULO = document.title;
+function famSheet() {
+  let b = $('#famSheet'); if (!b) { b = document.createElement('div'); b.id = 'famSheet'; document.body.appendChild(b); }
+  b.innerHTML = sheetHTML(S.fam.P, famCrest(S.fam.P)); document.title = 'Boletim ' + slug(S.fam.P.name); document.body.classList.add('fprint');
+  const done = () => { document.body.classList.remove('fprint'); document.title = TITULO; removeEventListener('afterprint', done); removeEventListener('pointerdown', done); }; addEventListener('afterprint', done);
+  const im = b.querySelector('img'), go = () => setTimeout(() => { window.print(); addEventListener('pointerdown', done, { once: true }); }, 60); im && !im.complete ? (im.onload = im.onerror = go) : go();
+}
+async function famCarta() {
+  const im = new Image(); im.src = ESCUDO; await im.decode(); try { await Promise.all([document.fonts.load('800 100px "Saira Semi Condensed"'), document.fonts.load('600 40px "Saira Semi Condensed"')]); } catch (e) { }
+  const blob = await new Promise(r => drawCarta(S.fam.P, im).toBlob(r, 'image/png')), name = `Carta_${slug(S.fam.P.name.split(' ')[0])}_Safor_2026.png`, file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  download(name, blob, 'image/png'); toast('Carta salva nos downloads.');
+}
+/* Demonstração pública (?demo=pai ou ?demo=atleta): atleta fictício, sem login e sem banco. */
+const DEMO = new URLSearchParams(location.search).get('demo');
+function demoView() {
+  const role = DEMO === 'atleta' ? 'atleta' : 'pai', P = demoData(); S.demo = true; S.me = { role, name: 'Visitante', athletes: ['demo'] };
+  S.portalNotes = { a: { date: '2026-12-14', at: 2, text: 'Exemplo de aviso: reapresentação em janeiro, com data confirmada no grupo.' } };
+  S.fam = { P, H: null, W: null, role, ids: ['demo'], names: { demo: P }, pv: 'demo', uid: 'demo', demo: true }; $('#tabs').hidden = true;
+  $('#who').innerHTML = `<a class="btn sm fdl" href="safor/?demo=${role === 'pai' ? 'atleta' : 'pai'}">Ver como ${role === 'pai' ? 'atleta' : 'família'}</a>`; drawFam(); famStory();
 }
 
 /* ================= pedido de acesso dos pais (link único #pais) ================= */
 let reqUnsub = [];
 function reqStop() { reqUnsub.forEach(u => u()); reqUnsub = []; }
 async function reqView(extra) {
-  reqStop(); $('#tabs').hidden = true;
+  reqStop(); $('#tabs').hidden = true; theme('safor', 'Área da família e do atleta');
   $('#who').innerHTML = `<span class="role">${esc(S.user.email || '')}</span><button data-act="logout">Sair</button>`;
   let R = null; try { const s = await getDoc(doc(db, 'preq', S.user.uid)); R = s.exists() ? s.data() : null; } catch (e) { }
-  if (!extra) reqUnsub.push(onSnapshot(doc(db, 'users', S.user.uid), s => { if (s.exists()) { reqStop(); sessionStorage.removeItem('mp-pais'); loadMe(); toast('Acesso liberado!'); } }, () => {}));
+  if (!extra) reqUnsub.push(onSnapshot(doc(db, 'users', S.user.uid), s => { if (s.exists()) { reqStop(); ss.del('mp-pais'); loadMe(); toast('Acesso liberado!'); } }, () => {}));
   if (R && R.status === 'pendente' && !S.reqEdit) {
     reqUnsub.push(onSnapshot(doc(db, 'preq', S.user.uid), s => { if (s.exists() && s.data().status === 'recusado') reqView(extra); else if (!s.exists() && extra) loadMe(); }, () => {}));
     view.innerHTML = `<section class="card auth"><h2>Pedido enviado ✓</h2><p>Recebemos seu pedido de acesso aos resultados de <b>${esc(R.ath)}</b>.</p><p class="muted">O Marcio confere e libera em breve. Esta tela abre o painel sozinha quando for liberado; pode fechar e voltar depois pelo mesmo link.</p><div class="actions" style="margin-top:12px"><button data-act="reqEdit">Corrigir dados</button>${extra ? '<button data-act="reqBack">Voltar ao painel</button>' : ''}</div></section>`; return;
   }
   let cats = []; try { cats = (await getDocs(collection(db, 'cats'))).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.active !== false).sort((a, b) => (a.order || 0) - (b.order || 0)); } catch (e) { }
-  const v = R || {}, pn = v.pname || sessionStorage.getItem('mp-pname') || (S.me && S.me.name) || '';
-  view.innerHTML = `<section class="card auth"><span class="eyebrow" style="color:var(--skyd)">Área dos pais · Safor</span><h2>${extra ? 'Adicionar outro filho' : 'De quem você é responsável?'}</h2>
+  const v = R || {}, pn = v.pname || ss.get('mp-pname') || (S.me && S.me.name) || '';
+  view.innerHTML = `<section class="card auth"><h2>${extra ? 'Adicionar outro filho' : 'Quem é o atleta?'}</h2>
    ${R && R.status === 'recusado' ? `<p class="note" style="display:block">Não conseguimos confirmar o pedido anterior${R.msg ? ': ' + esc(R.msg) : ''}. Confira os dados e envie de novo.</p>` : ''}
    <p class="muted">O Marcio confere com o cadastro e libera. É só uma vez.</p>
    <form id="fReq" class="grid">
     <label class="full">Seu nome<input name="pname" required maxlength="120" value="${esc(pn)}" autocomplete="name"></label>
-    <label>Você é<select name="rel">${['Mãe', 'Pai', 'Responsável', 'O próprio atleta'].map(o => `<option${v.rel === o ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
+    <label>Você é<select name="rel" id="reqRel" required><option value="">Escolher…</option>${['Mãe', 'Pai', 'Responsável', 'O próprio atleta'].map(o => `<option${v.rel === o ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
     <label>Seu WhatsApp<input name="phone" inputmode="tel" maxlength="30" value="${esc(v.phone || '')}" placeholder="(41) 9…"></label>
     <label class="full">Nome completo do atleta<input name="ath" required maxlength="120" value="${esc(v.ath || '')}"></label>
     <label>Categoria${cats.length ? `<select name="catId" required><option value="">Escolher…</option>${cats.map(c => `<option value="${esc(c.id)}"${v.catId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : `<input name="catId" required maxlength="60" value="${esc(v.catId || '')}" placeholder="Ex.: SUB 15">`}</label>
     <label>Nascimento do atleta<input type="date" name="birth" required value="${esc(v.birth || '')}" min="2005-01-01" max="${today()}"></label>
-    <label class="full" style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="lgpd" required style="width:auto;min-height:0;margin-top:4px">Sou responsável por este atleta e autorizo o uso dos dados de treino e avaliação para acompanhamento esportivo (LGPD).</label>
+    <label class="full" style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="lgpd" required style="width:auto;min-height:0;margin-top:4px"><span id="reqLgpd">${LGPD(v.rel)}</span></label>
     <button class="pri full">Enviar pedido</button></form>
    <div class="actions" style="margin-top:12px">${extra ? '<button data-act="reqBack">Voltar ao painel</button>' : '<button data-act="auth" data-m="invite">Sou professor / tenho código</button>'}</div></section>`;
 }
+const LGPD = rel => rel === 'O próprio atleta' ? 'Meu responsável sabe deste acesso e autoriza o uso dos meus dados de treino, avaliação e saúde para acompanhamento esportivo (LGPD).' : 'Sou responsável por este atleta e autorizo o uso dos dados de treino, avaliação e saúde para acompanhamento esportivo (LGPD).';
 async function sendReq(d) {
   if (!d.birth || !/^\d{4}-\d{2}-\d{2}$/.test(d.birth)) return toast('Informe a data de nascimento do atleta.');
   await setDoc(doc(db, 'preq', S.user.uid), { pname: d.pname.trim().slice(0, 120), email: S.user.email, rel: d.rel, phone: (d.phone || '').trim().slice(0, 30), ath: d.ath.trim().slice(0, 120), catId: d.catId, birth: d.birth, status: 'pendente', at: Date.now(), consent: true });
@@ -1021,7 +1013,7 @@ async function sendReq(d) {
 }
 async function doPaisSignup(d) {
   S.signingUp = true;
-  try { sessionStorage.setItem('mp-pname', d.name.trim()); const c = await createUserWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass); S.user = c.user; S.signingUp = false; await loadMe(); }
+  try { ss.set('mp-pname', d.name.trim()); const c = await createUserWithEmailAndPassword(auth, d.email.trim().toLowerCase(), d.pass); S.user = c.user; S.signingUp = false; await loadMe(); }
   catch (e) { S.signingUp = false; toast(errMsg(e)); }
 }
 
@@ -1040,14 +1032,14 @@ const poolFor = cat => { const n = catNums(cat), all = Object.values(S.ath).filt
 /* moderador: pedidos dos pais */
 function preqList() { return Object.values(S.preq || {}).filter(r => r.status === 'pendente').sort((a, b) => (a.at || 0) - (b.at || 0)); }
 function preqCard() {
-  const L = preqList(), link = location.origin + location.pathname + '#pais';
+  const L = preqList(), link = famLink();
   return `<section class="card" id="preqCard"><div class="ch"><h2>Pedidos de acesso dos pais</h2>${L.length ? `<span class="v m">${L.length} pendente(s)</span>` : '<span class="v g">nenhum pendente</span>'}</div>
    ${S.config.portal ? '' : '<p class="note" style="display:block">O painel dos pais está <b>desligado</b>: quem você aprovar verá só "em breve". Ligue em "Painel de atletas e pais" abaixo.</p>'}
    ${L.map(r => { const pool = r.catId && S.cats[r.catId] ? Object.values(S.ath).filter(a => a.catId === r.catId && a.active !== false) : poolFor(r.catId), M = matchAth([r.ath], pool, r.birth), best = M[0], sel = S.preqSel && S.preqSel[r.id] || (best && best.s >= 0.45 ? best.a.id : ''), A = S.ath[sel], bOk = A && A.birth === r.birth;
      return `<div class="row preq"><div style="flex:1;min-width:220px"><b>${esc(r.pname)}</b> <span class="v n">${esc(r.rel)}</span><br><span>${esc(r.email)}${r.phone ? ' · ' + esc(r.phone) : ''}</span><br>
       <span>Pediu: <b>${esc(r.ath)}</b> · ${esc(S.cats[r.catId] ? S.cats[r.catId].name : r.catId)} · nasc. ${fdate(r.birth)}</span>
       <label style="margin-top:6px">Atleta no cadastro<select data-preq="${esc(r.id)}"><option value="">Escolher…</option>${M.map(x => `<option value="${esc(x.a.id)}"${x.a.id === sel ? ' selected' : ''}>${esc(x.a.name)}${x.a.birth ? ' · ' + fdate(x.a.birth) : ''}</option>`).join('')}</select></label>
-      ${A ? (bOk ? '<span class="v g">nascimento confere</span>' : `<span class="v m">nascimento diferente: cadastro ${A.birth ? fdate(A.birth) : 'vazio'}</span>`) : '<span class="v r">sem correspondência automática</span>'}</div>
+      ${A ? (bOk ? '<span class="v g">nascimento confere</span>' : `<span class="v m">nascimento diferente: cadastro ${A.birth ? fdate(A.birth) : 'vazio'}</span>`) : '<span class="v r">sem correspondência automática</span>'}${r.rel === 'O próprio atleta' ? '<br><span class="v m">é o atleta: confirme com o responsável antes de aprovar</span>' : ''}</div>
       <div class="actions"><button class="sm pri" data-act="preqOk" data-id="${esc(r.id)}"${sel ? '' : ' disabled'}>Aprovar</button>${A && !bOk ? `<button class="sm" data-act="preqOkB" data-id="${esc(r.id)}">Aprovar e corrigir nascimento</button>` : ''}<button class="sm danger" data-act="preqNo" data-id="${esc(r.id)}">Recusar</button></div></div>`; }).join('')}
    <h3>Link para o grupo dos pais</h3><p class="muted">Cada responsável cria o acesso, diz de quem é e você aprova aqui com 1 toque.</p>
    <div class="actions"><button data-act="copyGroup">Copiar mensagem para o grupo</button></div><p class="hint">${esc(link)}</p></section>`;
@@ -1057,12 +1049,32 @@ async function approveReq(id, fixBirth) {
   if (!r || !a) return toast('Escolha o atleta do cadastro.');
   const b = writeBatch(db), u = S.users[id];
   if (u) b.update(doc(db, 'users', id), { role: u.role === 'inativo' ? 'pai' : u.role, athletes: [...new Set([...(u.athletes || []), a.id])], cats: [...new Set([...(u.cats || []), a.catId])] });
-  else b.set(doc(db, 'users', id), { name: r.pname, email: r.email, role: 'pai', cats: [a.catId], athletes: [a.id], consent: r.at || Date.now(), createdAt: Date.now(), via: 'pedido', rel: r.rel || '', phone: r.phone || '' });
+  else b.set(doc(db, 'users', id), { name: r.pname, email: r.email, role: r.rel === 'O próprio atleta' ? 'atleta' : 'pai', cats: [a.catId], athletes: [a.id], consent: r.at || Date.now(), createdAt: Date.now(), via: 'pedido', rel: r.rel || '', phone: r.phone || '' });
   if (fixBirth) b.update(doc(db, 'athletes', a.id), { birth: r.birth });
   b.delete(doc(db, 'preq', id));
-  await b.commit(); if (S.preqSel) delete S.preqSel[id];
+  try { await b.commit(); } catch (e) { // regras antigas só criam 'pai': cria e troca o papel em seguida
+    if (u || r.rel !== 'O próprio atleta' || e.code !== 'permission-denied') throw e;
+    const c = writeBatch(db); c.set(doc(db, 'users', id), { name: r.pname, email: r.email, role: 'pai', cats: [a.catId], athletes: [a.id], consent: r.at || Date.now(), createdAt: Date.now(), via: 'pedido', rel: r.rel, phone: r.phone || '' }); if (fixBirth) c.update(doc(db, 'athletes', a.id), { birth: r.birth }); await c.commit();
+    await updateDoc(doc(db, 'users', id), { role: 'atleta' }); await deleteDoc(doc(db, 'preq', id)); }
+  if (S.preqSel) delete S.preqSel[id];
   if (S.config.portal) await syncPortal([a.id]);
   toast(`Liberado: ${r.pname} → ${a.name}`);
+}
+
+/* moderador: valores que parecem erro de digitação ou cadastro incompleto */
+function dataIssues() {
+  const out = [], all = Object.values(S.ath).filter(a => a.active !== false && a.catId !== PCAT), nb = {}; all.forEach(a => { if (a.birth) (nb[a.birth] = nb[a.birth] || []).push(a); });
+  all.sort(byName).forEach(a => {
+    athEvals(a.id).forEach(e => ALL.forEach(t => { const v = e.v[t.k]; if (v != null && !plausible(t.k, v)) out.push({ a, s: 2, m: `${t.l}: ${fmt(v, t.d)} ${t.u} em ${fdate(e.date)}. A família não vê este valor.` }); }));
+    const y = a.birth ? ageAt(a.birth, today()) : null; if (y != null && (y < 8 || y > 20)) out.push({ a, s: 2, m: `Nascimento ${fdate(a.birth)} (${Math.floor(y)} anos).` });
+    else if (a.birth && nb[a.birth].length > 2) out.push({ a, s: 1, m: `Nascimento ${fdate(a.birth)} repetido em ${nb[a.birth].length} atletas.` });
+    else if (!a.birth && athEvals(a.id).length) out.push({ a, s: 1, m: 'Sem data de nascimento: a família não vê a comparação por idade.' });
+  });
+  return out.sort((x, y) => y.s - x.s);
+}
+function issuesCard() {
+  const L = dataIssues(); if (!L.length) return '';
+  return `<details class="card" id="issues"${L.some(x => x.s === 2) ? ' open' : ''}><summary><b>Conferir antes de entregar</b> <span class="v m">${L.length}</span></summary><p class="muted">Valores impossíveis ficam escondidos dos pais e fora da média da turma até você corrigir.</p>${L.map(x => `<div class="row"><div style="flex:1;min-width:200px"><b>${esc(x.a.name)}</b> <span>${esc(S.cats[x.a.catId] ? S.cats[x.a.catId].name : '')}</span><br><span>${esc(x.m)}</span></div><button class="sm" data-act="goAth" data-id="${esc(x.a.id)}">Abrir</button></div>`).join('')}</details>`;
 }
 
 /* moderador: importar assiduidade e dados do técnico */
@@ -1097,11 +1109,11 @@ function rAdmin() {
   const cats = Object.values(S.cats).sort((a, b) => (a.order || 0) - (b.order || 0)), users = Object.values(S.users).sort(byName), inv = Object.values(S.invites).filter(i => !i.used).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const athAll = Object.values(S.ath).filter(a => a.active !== false).sort(byName);
   const ir = S.invRole || 'prof', link = location.origin + location.pathname;
-  view.innerHTML = `${preqCard()}${xtraCard()}<section class="card"><h2>Categorias</h2>
+  view.innerHTML = `${preqCard()}${issuesCard()}${xtraCard()}<section class="card"><h2>Categorias</h2>
    ${cats.map((c, i) => `<div class="row"><div style="flex:1;min-width:180px"><input data-catname="${esc(c.id)}" value="${esc(c.name)}" aria-label="Nome da categoria"></div><div class="actions"><button class="sm" data-act="catUp" data-id="${esc(c.id)}"${i ? '' : ' disabled'}>Subir</button><button class="sm" data-act="catAct" data-id="${esc(c.id)}">${c.active === false ? 'Reativar' : 'Arquivar'}</button><span class="muted">${Object.values(S.ath).filter(a => a.catId === c.id && a.active !== false).length} atl.</span></div></div>`).join('') || '<p class="muted">Nenhuma categoria. Crie abaixo ou importe a planilha.</p>'}
    <form id="fCat" class="actions" style="margin-top:10px"><input name="name" placeholder="Nova categoria (ex.: SUB 12)" required style="flex:1;min-width:180px"><button class="pri">Criar categoria</button></form>
    <p class="hint">Mudou o nome? Ele salva ao sair do campo.</p></section>
-  <section class="card"><h2>Painel de atletas e pais</h2><p>${S.config.portal ? '<span class="v g">Ligado</span> Atletas e pais com convite já veem presença, carga, testes contra a média da turma e avisos, e enviam bem-estar, dor e ficha de saúde.' : '<span class="v m">Desligado</span> Pronto para usar. Enquanto estiver desligado, atletas e pais veem só uma mensagem de "em breve".'}</p>
+  <section class="card"><h2>Painel de atletas e pais</h2><p>${S.config.portal ? '<span class="v g">Ligado</span> Famílias e atletas veem presença, testes (contra a idade e a turma), altura, recados e avisos, e enviam check-in, dor e ficha de saúde. Peso, IMC e maturação ficam só para a comissão.' : '<span class="v m">Desligado</span> Pronto para usar. Enquanto estiver desligado, atletas e pais veem só uma mensagem de "em breve".'}</p>
    <div class="actions" style="margin-top:10px"><button class="${S.config.portal ? '' : 'pri'}" data-act="portalToggle">${S.config.portal ? 'Desligar' : 'Ligar painel'}</button>${S.config.portal ? `<button data-act="portalSync">Atualizar painéis agora (${athAll.length})</button>` : ''}</div></section>
   <section class="card"><h2>Convites de acesso</h2>
    <form id="fInv" class="grid"><label>Papel<select name="role" id="invRole">${['prof', 'atleta', 'pai'].map(r => `<option value="${r}"${r === ir ? ' selected' : ''}>${ROLE[r]}</option>`).join('')}</select></label><label>Para quem (nome)<input name="label" required></label>
@@ -1147,13 +1159,13 @@ function setPE(k, v) { if (!S.pe) return; S.pe.v[k] = v; const i = $('#p_' + k);
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, id = b.dataset.id;
   try {
-    if (act === 'logout') { stopSubs(); reqStop(); S.portalNotes = null; S.pnames = null; try { sessionStorage.removeItem('mp-pais'); } catch (e) { } await signOut(auth); }
+    if (act === 'logout') { stopSubs(); reqStop(); S.portalNotes = null; S.pnames = null; S.fam = null; S.ftab = 'inicio'; try { sessionStorage.removeItem('mp-pais'); } catch (e) { } await signOut(auth); }
     else if (act === 'auth') authView(b.dataset.m);
     else if (act === 'reset') { const e = ((document.querySelector('#fLogin [name=email]') || {}).value || '').trim().toLowerCase(); if (!e) return toast('Digite seu e-mail no campo E-mail e toque de novo em "Esqueci a senha".'); await sendPasswordResetEmail(auth, e); note(`Se ${e} tiver conta, o link chega em até 5 minutos. Remetente: MP Performance (noreply@mp-performance-5adce.firebaseapp.com). Confira também Spam e Promoções.`); }
     else if (act === 'tab') { if (!leave()) return; S.tab = b.dataset.t; ls.set('mp-tab', S.tab); S.detail = null; render(); scrollTo(0, 0); }
     else if (act === 'det') { S.detail = id || null; S.evEdit = null; render(); if (id) { const d = $('#det'); d && d.scrollIntoView({ behavior: 'smooth' }); loadHealth(id); } }
     else if (act === 'evEdit') { S.evEdit = id || null; render(); const d = $('#det'); d && d.scrollIntoView(); }
-    else if (act === 'evDel') arm(b, async () => { await deleteDoc(doc(db, 'evals', id)); S.evEdit = null; if (S.pe && S.pe.evId === id) S.pe = null; toast('Avaliação excluída.'); });
+    else if (act === 'evDel') arm(b, async () => { const c = S.evals[id] && S.evals[id].catId; await deleteDoc(doc(db, 'evals', id)); resync(c); S.evEdit = null; if (S.pe && S.pe.evId === id) S.pe = null; toast('Avaliação excluída.'); });
     else if (act === 'pres') { const r = S.dr.rows[id] = S.dr.rows[id] || {}; r.p = r.p === b.dataset.v ? null : b.dataset.v; if (r.p && r.p !== 'P') { r.pse = null; r.min = null; } S.dirty = true; rChamada(); }
     else if (act === 'allP') { catAth(S.cat).forEach(a => { const r = S.dr.rows[a.id] = S.dr.rows[a.id] || {}; if (!r.p) r.p = 'P'; }); S.dirty = true; rChamada(); }
     else if (act === 'saveSes') await saveSes();
@@ -1173,6 +1185,14 @@ document.addEventListener('click', async ev => {
     else if (act === 'wk') { const ws = [...new Set(catSes(S.cat).map(x => mondayOf(x.date)))].sort(), i = ws.indexOf(S.wk), j = i + (+b.dataset.n); if (ws[j]) { S.wk = ws[j]; render(); } }
     else if (act === 'bol') { S.bol = id; S.ptab = 'boletim'; if (S.tab !== 'inicio') { S.tab = 'inicio'; } render(); scrollTo(0, 0); }
     else if (act === 'bolPrint') { window.print(); }
+    else if (act === 'ftab') { S.ftab = b.dataset.t; S.fam.redo = false; S.fam.I = null; drawFam(true); }
+    else if (act === 'fkid') { S.pv = id; S.ftab = 'inicio'; await portalView(); scrollTo(0, 0); }
+    else if (act === 'freload') await portalView();
+    else if (act === 'fstory') famStory();
+    else if (act === 'fpdf') famSheet();
+    else if (act === 'fcarta') await famCarta();
+    else if (act === 'fwredo') { S.fam.redo = true; drawFam(); }
+    else if (act === 'goAth') { const a = S.ath[id]; if (a) { S.cat = a.catId; S.tab = 'atletas'; S.detail = id; S.evEdit = null; render(); const d = $('#det'); d && d.scrollIntoView(); } }
     else if (act === 'bolCopy') { const t = bolSummary(S.ath[S.bol]); try { await navigator.clipboard.writeText(t); toast('Resumo copiado. Cole no WhatsApp.'); } catch (e) { prompt('Copie o resumo:', t); } }
     else if (act === 'delNotice') arm(b, async () => { await deleteDoc(doc(db, 'notices', id)); });
     else if (act === 'injOk') { await updateDoc(doc(db, 'injuries', id), { status: 'resolvida' }); toast('Marcada como resolvida.'); }
@@ -1187,7 +1207,7 @@ document.addEventListener('click', async ev => {
     else if (act === 'doImp') await doImport();
     else if (act === 'preqOk' || act === 'preqOkB') await approveReq(id, act === 'preqOkB');
     else if (act === 'preqNo') arm(b, async () => { await updateDoc(doc(db, 'preq', id), { status: 'recusado', msg: 'confira o nome, a categoria e a data de nascimento' }); toast('Pedido recusado.'); });
-    else if (act === 'copyGroup') { const txt = `Olá, famílias da Safor! 👋\n\nOs resultados das avaliações físicas e da assiduidade de cada atleta já estão no ar, no MP Performance.\n\n1. Abra: ${location.origin + location.pathname}#pais\n2. Crie seu acesso (nome, e-mail e senha)\n3. Informe o nome completo, a categoria e a data de nascimento do seu filho\n\nEu confiro e libero; o painel abre sozinho na mesma tela. Cada família vê só o próprio filho.\n\nPara instalar como aplicativo:\n• iPhone: Safari › Compartilhar › Adicionar à Tela de Início\n• Android: Chrome › ⋮ › Instalar app\n\nDúvidas, me chamem. Marcio – preparação física`;
+    else if (act === 'copyGroup') { const txt = `Olá, famílias da Safor! 👋\n\nOs resultados das avaliações físicas e da assiduidade de cada atleta já estão no ar, no MP Performance.\n\n1. Abra: ${famLink()}\n2. Crie seu acesso (nome, e-mail e senha)\n3. Informe o nome completo, a categoria e a data de nascimento do seu filho\n\nEu confiro e libero; o painel abre sozinho na mesma tela. Cada família vê só o próprio filho. O atleta também pode ter o acesso dele: é só escolher "O próprio atleta" no cadastro.\n\nPara ver um exemplo antes: ${famLink()}?demo=pai\n\nPara instalar como aplicativo:\n• iPhone: Safari › Compartilhar › Adicionar à Tela de Início\n• Android: Chrome › ⋮ › Instalar app\n\nDúvidas, me chamem. Marcio – preparação física`;
       try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole no grupo.'); } catch (e) { prompt('Copie a mensagem:', txt); } }
     else if (act === 'reqEdit') { S.reqEdit = true; await reqView(S.reqExtra); S.reqEdit = false; }
     else if (act === 'reqBack') { reqStop(); S.reqExtra = false; await loadMe(); }
@@ -1212,7 +1232,7 @@ document.addEventListener('click', async ev => {
     else if (act === 'peSave') { const a = S.ath[S.pAth], e = S.pe, v = {}; Object.entries(e.v).forEach(([k, x]) => { if (x != null) v[k] = x; });
       if (!Object.keys(v).length) return toast('Preencha pelo menos um teste.');
       const nid = `${a.id}_${e.date}`, bb = writeBatch(db); bb.set(doc(db, 'evals', nid), { athleteId: a.id, catId: a.catId, date: e.date, v, obs: e.obs || '', updatedBy: S.user.uid, updatedAt: Date.now() }); if (e.evId && e.evId !== nid) bb.delete(doc(db, 'evals', e.evId));
-      await bb.commit(); S.pe = null; S.dirty = false; toast('Avaliação salva.'); syncPortal([a.id]); rPersonal(); scrollTo(0, 0); }
+      await bb.commit(); S.pe = null; S.dirty = false; toast('Avaliação salva.'); syncQuiet([a.id]); rPersonal(); scrollTo(0, 0); }
     else if (act === 'peClear') { S.pe = null; S.dirty = false; rPersonal(); }
     else if (act === 'peEdit') { const x = S.evals[id]; if (x) { S.pe = { athId: x.athleteId, evId: x.id, date: x.date, v: { ...x.v }, obs: x.obs || '' }; rPersonal(); scrollTo(0, 0); } }
     else if (act === 'pReport') { const a = S.ath[S.pAth], p = pickAB(a); if (p) download(`Avaliacao_${slug(a.name)}_${p.B.date}.html`, reportHTML(a, p), 'text/html'); }
@@ -1258,7 +1278,7 @@ document.addEventListener('change', async e => {
     else if (el.id === 'impF' && el.files[0]) { const d = JSON.parse(await el.files[0].text()); if (!d || d.kind !== 'safor-import') throw { code: 'arquivo inválido' }; S.imp = d; rAdmin(); }
     else if (el.id === 'peD' && S.pe) { S.pe.date = el.value || today(); calcP(); }
     else if ((el.id === 'cA' || el.id === 'cB') && S.pAth) { S.cmp[S.pAth] = { ...S.cmp[S.pAth], [el.id === 'cA' ? 'A' : 'B']: el.value }; rPersonal(); }
-    else if (el.id === 'pvSel') { S.pv = el.value; portalView(); }
+    else if (el.id === 'reqRel') { const l = $('#reqLgpd'); if (l) l.textContent = LGPD(el.value); }
     else if (el.dataset.preq) { S.preqSel = S.preqSel || {}; S.preqSel[el.dataset.preq] = el.value; rAdmin(); }
     else if (el.dataset.xrow && S.xtra) { const r = S.xtra.rows[+el.dataset.xrow]; r.athId = el.value; r.score = 1; xtraDup(); rAdmin(); }
     else if (el.id === 'xtraF' && el.files[0]) { xtraLoad(JSON.parse(await el.files[0].text())); rAdmin(); }
@@ -1277,7 +1297,7 @@ document.addEventListener('submit', async e => {
     else if (f.id === 'fReq') await sendReq(d);
     else if (f.id === 'fCat') { const id = d.name.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid(); if (S.cats[id]) return toast('Já existe uma categoria com esse nome.'); await setDoc(doc(db, 'cats', id), { name: d.name.trim(), order: Object.keys(S.cats).length + 1, active: true }); toast('Categoria criada.'); }
     else if (f.id === 'fAth') { const o = { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: d.catId, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: !!d.personal || d.catId === PCAT, active: true };
-      if (S.editAth) await updateDoc(doc(db, 'athletes', S.editAth), o); else await setDoc(doc(db, 'athletes', uid()), o);
+      const c0 = S.editAth && S.ath[S.editAth] ? S.ath[S.editAth].catId : null; if (S.editAth) await updateDoc(doc(db, 'athletes', S.editAth), o); else await setDoc(doc(db, 'athletes', uid()), o); resync(o.catId); if (c0 && c0 !== o.catId) resync(c0);
       toast(S.editAth ? 'Atleta atualizado.' : 'Atleta cadastrado.'); S.editAth = null; render(); }
     else if (f.id === 'fPNew') { const id = uid(); await setDoc(doc(db, 'athletes', id), { name: d.name.trim(), birth: d.birth || null, sex: d.sex, catId: PCAT, pos: d.pos || '', dom: d.dom, obs: d.obs || '', personal: true, active: true }); S.pAth = id; S.pNew = false; S.pSub = 'avaliar'; toast('Aluno cadastrado.'); }
     else if (f.id === 'fInv') { const role = d.role, cats = role === 'prof' ? [...f.querySelectorAll('[name=cats]:checked')].map(x => x.value) : [], athletes = role === 'prof' ? [] : [d.ath];
@@ -1285,17 +1305,18 @@ document.addEventListener('submit', async e => {
       const catsFor = role === 'prof' ? cats : [S.ath[d.ath].catId];
       let code = CODE(); while (S.invites[code]) code = CODE();
       await setDoc(doc(db, 'invites', code), { role, label: d.label.trim(), cats: catsFor, athletes, used: false, createdAt: Date.now(), createdBy: S.user.uid }); toast('Convite gerado: ' + code); }
-    else if (f.id === 'fEvEdit') { const n = await moveEvals([S.evals[S.evEdit]], d.date); S.evEdit = null; toast(n ? 'Data alterada.' : 'A data é a mesma.'); }
-    else if (f.id === 'fDate') { const old = f.dataset.old, list = Object.values(S.evals).filter(x => x.catId === S.cat && x.date === old); const n = await moveEvals(list, d.date); S.dateEdit = null; if (S.tdr) S.tdr.rows = null; toast(`${n} avaliações movidas para ${fdate(d.date)}.`); }
+    else if (f.id === 'fEvEdit') { const c = S.evals[S.evEdit].catId, n = await moveEvals([S.evals[S.evEdit]], d.date); resync(c); S.evEdit = null; toast(n ? 'Data alterada.' : 'A data é a mesma.'); }
+    else if (f.id === 'fDate') { const old = f.dataset.old, list = Object.values(S.evals).filter(x => x.catId === S.cat && x.date === old); const n = await moveEvals(list, d.date); resync(S.cat); S.dateEdit = null; if (S.tdr) S.tdr.rows = null; toast(`${n} avaliações movidas para ${fdate(d.date)}.`); }
     else if (f.id === 'fNotice') { await setDoc(doc(db, 'notices', uid()), { catId: S.cat, text: d.text.trim(), date: today(), at: Date.now(), by: S.me.name || '' }); f.reset(); toast('Aviso publicado.'); }
     else if (f.id === 'fPS') { const a = S.ath[S.pAth], min = num(d.min); if (!min || min <= 0) return toast('Informe a duração em minutos.');
-      await setDoc(doc(db, 'psessions', uid()), { athleteId: a.id, catId: a.catId, date: d.date, min, pse: +d.pse, type: d.type, at: Date.now() }); toast(`Sessão registrada: ${fmt(min * d.pse, 0)} u.a.`); syncPortal([a.id]); }
+      await setDoc(doc(db, 'psessions', uid()), { athleteId: a.id, catId: a.catId, date: d.date, min, pse: +d.pse, type: d.type, at: Date.now() }); toast(`Sessão registrada: ${fmt(min * d.pse, 0)} u.a.`); syncQuiet([a.id]); }
     else if (f.id === 'fRh') { const a = S.ath[S.pAth], id = uid(); await setDoc(doc(db, 'rehab', id), { athleteId: a.id, catId: a.catId, prot: d.prot, side: d.side, date: d.date, status: 'ativo', checks: {}, at: Date.now() }); S.rhId = id; toast('Acompanhamento aberto.'); }
+    else if (S.demo) { toast('Demonstração: nada é enviado.'); if (f.id === 'fInj') { S.fam.I = grave(d) ? 'grave' : 'ok'; drawFam(); } else if (f.id === 'fWell') { S.fam.W = { sono: +d.sono, fadiga: +d.fadiga, dor: +d.dor, estresse: +d.estresse, humor: +d.humor, by: 'demo' }; S.fam.redo = false; drawFam(); } }
     else if (f.id === 'fWell') { const a = S.pv, s = await getDoc(doc(db, 'portal', a)); const catId = s.exists() ? s.data().catId : (S.me.cats || [])[0];
-      await setDoc(doc(db, 'wellness', `${a}_${today()}`), { athleteId: a, catId, date: today(), sono: +d.sono, fadiga: +d.fadiga, dor: +d.dor, estresse: +d.estresse, humor: +d.humor, by: S.user.uid, at: Date.now() }); toast('Enviado. Bom treino!'); }
+      await setDoc(doc(db, 'wellness', `${a}_${today()}`), { athleteId: a, catId, date: today(), sono: +d.sono, fadiga: +d.fadiga, dor: +d.dor, estresse: +d.estresse, humor: +d.humor, by: S.user.uid, at: Date.now() }); if (S.fam) { S.fam.W = { sono: +d.sono, fadiga: +d.fadiga, dor: +d.dor, estresse: +d.estresse, humor: +d.humor, by: S.user.uid }; S.fam.redo = false; drawFam(); } toast('Enviado para a comissão.'); }
     else if (f.id === 'fInj') { const a = S.pv, s = await getDoc(doc(db, 'portal', a)); const catId = s.exists() ? s.data().catId : (S.me.cats || [])[0];
-      await setDoc(doc(db, 'injuries', uid()), { athleteId: a, catId, date: today(), local: d.local.trim(), intensidade: num(d.intensidade), obs: d.obs || '', status: 'aberta', by: S.user.uid, at: Date.now() }); f.reset(); toast('O preparador foi avisado.'); }
-    else if (f.id === 'fHealth') { await setDoc(doc(db, 'health', S.pv), { lesoes: d.lesoes || '', condicoes: d.condicoes || '', remedios: d.remedios || '', emerg: d.emerg || '', date: today(), by: S.user.uid }); toast('Ficha de saúde salva.'); }
+      await setDoc(doc(db, 'injuries', uid()), { athleteId: a, catId, date: today(), local: d.local.trim(), intensidade: num(d.intensidade), obs: d.obs || '', status: 'aberta', by: S.user.uid, at: Date.now() }); if (S.fam) { S.fam.I = grave(d) ? 'grave' : 'ok'; drawFam(); const x = view.querySelector('.fdone[role=alert]'); x && x.scrollIntoView({ block: 'center' }); } }
+    else if (f.id === 'fHealth') { if (!S.fam || S.fam.H === undefined) return toast('Não consegui ler a ficha já salva. Recarregue a página antes de salvar.'); await setDoc(doc(db, 'health', S.pv), { lesoes: d.lesoes || '', condicoes: d.condicoes || '', remedios: d.remedios || '', emerg: d.emerg || '', date: today(), by: S.user.uid }); if (S.fam) { S.fam.H = { ...d, date: today() }; drawFam(); } toast('Ficha de saúde salva.'); }
   } catch (x) { console.error(x); toast(errMsg(x)); }
 });
 boot();
