@@ -3,7 +3,7 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, writeBatch, getDocs, connectFirestoreEmulator } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
 import { WHO07 } from './who2007.js';
-import { famHTML, storySlides, openStory, sheetHTML, drawCarta, demoData, refOf, plausible, grave } from './familia.js?v=20261223b';
+import { famHTML, storySlides, openStory, sheetHTML, drawCarta, demoData, refOf, plausible, grave } from './familia.js?v=20261223d';
 
 /* ================= utilidades ================= */
 const $ = s => document.querySelector(s);

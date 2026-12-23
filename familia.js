@@ -326,9 +326,9 @@ export function sheetHTML(P, crest) {
 export function demoData() {
   const wk = [['2026-09-07', 2650], ['2026-09-14', 2430], ['2026-09-21', 2790], ['2026-09-28', 1890], ['2026-10-05', 2520], ['2026-10-12', 2700], ['2026-10-19', 2340], ['2026-10-26', 1980]];
   const mk = (k, l, u, d, b, prev, val, avg, pct, lo, hi) => ({ k, l, u, d, b, prev, prevDate: '2026-07-03', val, date: '2026-10-28', avg, pct, lo, hi, ref: refOf(k, val, 15.4, 'M') });
-  return { v: 2, demo: true, catId: 'demo', name: 'Théo Andrade Lima', catName: 'SUB 15', age: 15, pos: 'Meia', updatedAt: Date.now(), 
+  return { v: 2, demo: true, catId: 'demo', name: 'Tomás Exemplo', catName: 'SUB 15', age: 15, pos: 'Meia', updatedAt: Date.now(), 
     tests: [mk('est', 'Estatura', 'cm', 1, 0, 170.2, 172.3, 172, 50, 158, 184), mk('sh', 'Salto horizontal', 'cm', 0, 1, 196, 212, 205, 64, 171, 243), mk('quad', 'Agilidade quadrado', 's', 2, -1, 5.98, 5.64, 5.7, 58, 5.1, 6.6), mk('vo2', 'VO2máx', 'ml/kg/min', 1, 1, 47.9, 47.1, 48.3, 41, 38, 58), mk('wells', 'Wells', 'cm', 0, 1, 31, 35, 36, 47, 18, 53)],
     assid: { P: 71, F: 9, FJ: 8, DM: 2, ses: 88, pct: 80.7, cls: 'Boa', period: 'jun–nov/2026', source: 'exemplo', goal: 80, catAvg: 69.3 },
     season: { n: 34, pse: 6.7, weeks: wk.map(([ms, sum]) => ({ ms, sum, n: 4 })) },
-    coach: { por: 'Comissão técnica (exemplo)', jogos: 18, minutos: 1040, gols: 3, assist: 5, convoc: 20, notas: { tecnica: 4, tatica: 3, fisico: 4, mental: 4, comportamento: 5, compromisso: 4 }, fortes: 'Passe curto e coragem para receber entre linhas.', melhorar: 'Reagir mais rápido quando perde a bola.', meta: 'Chegar a 90% de presença e finalizar mais.', comentario: 'Théo cresceu muito no segundo semestre. É o primeiro a chegar e puxa o grupo no aquecimento.' } };
+    coach: { por: 'Comissão técnica (exemplo)', jogos: 18, minutos: 1040, gols: 3, assist: 5, convoc: 20, notas: { tecnica: 4, tatica: 3, fisico: 4, mental: 4, comportamento: 5, compromisso: 4 }, fortes: 'Passe curto e coragem para receber entre linhas.', melhorar: 'Reagir mais rápido quando perde a bola.', meta: 'Chegar a 90% de presença e finalizar mais.', comentario: 'Tomás cresceu muito no segundo semestre. É o primeiro a chegar e puxa o grupo no aquecimento.' } };
 }
