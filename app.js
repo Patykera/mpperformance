@@ -993,11 +993,11 @@ async function reqView(extra) {
   const v = R || {}, pn = v.pname || ss.get('mp-pname') || (S.me && S.me.name) || '';
   view.innerHTML = `<section class="card auth"><h2>${extra ? 'Adicionar outro filho' : 'Quem é o atleta?'}</h2>
    ${R && R.status === 'recusado' ? `<p class="note" style="display:block">Não conseguimos confirmar o pedido anterior${R.msg ? ': ' + esc(R.msg) : ''}. Confira os dados e envie de novo.</p>` : ''}
-   <p class="muted">O Marcio confere com o cadastro e libera. É só uma vez.</p>
+   <p class="muted">O Marcio confere com o cadastro, confirma pelo WhatsApp e libera. É só uma vez.</p>
    <form id="fReq" class="grid">
     <label class="full">Seu nome<input name="pname" required maxlength="120" value="${esc(pn)}" autocomplete="name"></label>
     <label>Você é<select name="rel" id="reqRel" required><option value="">Escolher…</option>${['Mãe', 'Pai', 'Responsável', 'O próprio atleta'].map(o => `<option${v.rel === o ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
-    <label>Seu WhatsApp<input name="phone" inputmode="tel" maxlength="30" value="${esc(v.phone || '')}" placeholder="(41) 9…"></label>
+    <label><span id="reqTel">${reqTel(v.rel)}</span><input name="phone" type="tel" inputmode="tel" required maxlength="30" autocomplete="tel" value="${esc(v.phone || (S.me && S.me.phone) || '')}" placeholder="(41) 9…"></label>
     <label class="full">Nome completo do atleta<input name="ath" required maxlength="120" value="${esc(v.ath || '')}"></label>
     <label>Categoria${cats.length ? `<select name="catId" required><option value="">Escolher…</option>${cats.map(c => `<option value="${esc(c.id)}"${v.catId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : `<input name="catId" required maxlength="60" value="${esc(v.catId || '')}" placeholder="Ex.: SUB 15">`}</label>
     <label>Nascimento do atleta<input type="date" name="birth" required value="${esc(v.birth || '')}" min="2005-01-01" max="${today()}"></label>
@@ -1005,9 +1005,12 @@ async function reqView(extra) {
     <button class="pri full">Enviar pedido</button></form>
    <div class="actions" style="margin-top:12px">${extra ? '<button data-act="reqBack">Voltar ao painel</button>' : '<button data-act="auth" data-m="invite">Sou professor / tenho código</button>'}</div></section>`;
 }
+const reqTel = rel => rel === 'O próprio atleta' ? 'WhatsApp do seu responsável' : 'Seu WhatsApp (o do grupo dos pais)';
+const telNum = t => { const n = String(t || '').replace(/\D/g, '').replace(/^0+/, ''); return n.length === 10 || n.length === 11 ? '55' + n : /^55\d{10,11}$/.test(n) ? n : ''; };
 const LGPD = rel => rel === 'O próprio atleta' ? 'Meu responsável sabe deste acesso e autoriza o uso dos meus dados de treino, avaliação e saúde para acompanhamento esportivo (LGPD).' : 'Sou responsável por este atleta e autorizo o uso dos dados de treino, avaliação e saúde para acompanhamento esportivo (LGPD).';
 async function sendReq(d) {
   if (!d.birth || !/^\d{4}-\d{2}-\d{2}$/.test(d.birth)) return toast('Informe a data de nascimento do atleta.');
+  if (!telNum(d.phone)) return toast('Informe o WhatsApp com DDD. Ex.: (41) 99999-9999.');
   await setDoc(doc(db, 'preq', S.user.uid), { pname: d.pname.trim().slice(0, 120), email: S.user.email, rel: d.rel, phone: (d.phone || '').trim().slice(0, 30), ath: d.ath.trim().slice(0, 120), catId: d.catId, birth: d.birth, status: 'pendente', at: Date.now(), consent: true });
   S.reqEdit = false; toast('Pedido enviado!'); reqView(S.reqExtra);
 }
@@ -1031,6 +1034,23 @@ const poolFor = cat => { const n = catNums(cat), all = Object.values(S.ath).filt
 
 /* moderador: pedidos dos pais */
 function preqList() { return Object.values(S.preq || {}).filter(r => r.status === 'pendente').sort((a, b) => (a.at || 0) - (b.at || 0)); }
+function preqSinais(r, A) {
+  const o = [], self = r.rel === 'O próprio atleta', tel = telNum(r.phone), us = Object.values(S.users || {}).filter(u => A && u.id !== r.id && u.role !== 'inativo' && (u.athletes || []).includes(A.id));
+  if (self) o.push('É o atleta: confirme com o responsável antes de aprovar.');
+  else {
+    const n1 = ntok(r.pname), n2 = ntok(A ? A.name : r.ath);
+    if (n1[0] && n1[0] === n2[0]) o.push('Nome igual ao do atleta: pode ser o próprio atleta se passando por responsável.');
+    if (tel && us.some(u => u.role === 'atleta' && telNum(u.phone) === tel)) o.push('Mesmo WhatsApp informado pelo atleta: confira se é mesmo do responsável.');
+  }
+  if (!tel) o.push('Sem WhatsApp válido: não dá para confirmar quem é.');
+  const pais = us.filter(u => u.role === 'pai'); if (pais.length) o.push(`Já tem acesso de responsável: ${pais.map(u => u.name + (u.rel ? ' (' + u.rel + ')' : '')).join(', ')}.`);
+  return o;
+}
+function preqZap(r) {
+  const tel = telNum(r.phone); if (!tel) return '';
+  const self = r.rel === 'O próprio atleta', txt = self ? `Olá! Aqui é o Marcio, preparador físico da Safor Academy. ${r.pname} pediu acesso ao próprio painel de resultados e informou este número como o do responsável. Você é o responsável e autoriza? Se sim, me responda com o seu nome completo.` : `Olá! Aqui é o Marcio, preparador físico da Safor Academy. Recebi um pedido de acesso aos resultados de ${r.ath}, em nome de ${r.pname} (${r.rel}). Foi você quem pediu? Se sim, me responda SIM que eu libero.`;
+  return `<a class="btn sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">Confirmar no WhatsApp</a>`;
+}
 function preqCard() {
   const L = preqList(), link = famLink();
   return `<section class="card" id="preqCard"><div class="ch"><h2>Pedidos de acesso dos pais</h2>${L.length ? `<span class="v m">${L.length} pendente(s)</span>` : '<span class="v g">nenhum pendente</span>'}</div>
@@ -1039,9 +1059,9 @@ function preqCard() {
      return `<div class="row preq"><div style="flex:1;min-width:220px"><b>${esc(r.pname)}</b> <span class="v n">${esc(r.rel)}</span><br><span>${esc(r.email)}${r.phone ? ' · ' + esc(r.phone) : ''}</span><br>
       <span>Pediu: <b>${esc(r.ath)}</b> · ${esc(S.cats[r.catId] ? S.cats[r.catId].name : r.catId)} · nasc. ${fdate(r.birth)}</span>
       <label style="margin-top:6px">Atleta no cadastro<select data-preq="${esc(r.id)}"><option value="">Escolher…</option>${M.map(x => `<option value="${esc(x.a.id)}"${x.a.id === sel ? ' selected' : ''}>${esc(x.a.name)}${x.a.birth ? ' · ' + fdate(x.a.birth) : ''}</option>`).join('')}</select></label>
-      ${A ? (bOk ? '<span class="v g">nascimento confere</span>' : `<span class="v m">nascimento diferente: cadastro ${A.birth ? fdate(A.birth) : 'vazio'}</span>`) : '<span class="v r">sem correspondência automática</span>'}${r.rel === 'O próprio atleta' ? '<br><span class="v m">é o atleta: confirme com o responsável antes de aprovar</span>' : ''}</div>
-      <div class="actions"><button class="sm pri" data-act="preqOk" data-id="${esc(r.id)}"${sel ? '' : ' disabled'}>Aprovar</button>${A && !bOk ? `<button class="sm" data-act="preqOkB" data-id="${esc(r.id)}">Aprovar e corrigir nascimento</button>` : ''}<button class="sm danger" data-act="preqNo" data-id="${esc(r.id)}">Recusar</button></div></div>`; }).join('')}
-   <h3>Link para o grupo dos pais</h3><p class="muted">Cada responsável cria o acesso, diz de quem é e você aprova aqui com 1 toque.</p>
+      ${A ? (bOk ? '<span class="v g">nascimento confere</span>' : `<span class="v m">nascimento diferente: cadastro ${A.birth ? fdate(A.birth) : 'vazio'}</span>`) : '<span class="v r">sem correspondência automática</span>'}${preqSinais(r, A).map(x => `<p class="note" style="display:block;margin:8px 0 0">${esc(x)}</p>`).join('')}</div>
+      <div class="actions">${preqZap(r)}<button class="sm pri" data-act="preqOk" data-id="${esc(r.id)}"${sel ? '' : ' disabled'}>Aprovar</button>${A && !bOk ? `<button class="sm" data-act="preqOkB" data-id="${esc(r.id)}">Aprovar e corrigir nascimento</button>` : ''}<button class="sm danger" data-act="preqNo" data-id="${esc(r.id)}">Recusar</button></div></div>`; }).join('')}
+   <h3>Link para o grupo dos pais</h3><p class="muted">Cada responsável cria o acesso e diz de quem é. Antes de aprovar, veja se o WhatsApp está no grupo dos pais; na dúvida, toque em "Confirmar no WhatsApp".</p>
    <div class="actions"><button data-act="copyGroup">Copiar mensagem para o grupo</button></div><p class="hint">${esc(link)}</p></section>`;
 }
 async function approveReq(id, fixBirth) {
@@ -1207,7 +1227,7 @@ document.addEventListener('click', async ev => {
     else if (act === 'doImp') await doImport();
     else if (act === 'preqOk' || act === 'preqOkB') await approveReq(id, act === 'preqOkB');
     else if (act === 'preqNo') arm(b, async () => { await updateDoc(doc(db, 'preq', id), { status: 'recusado', msg: 'confira o nome, a categoria e a data de nascimento' }); toast('Pedido recusado.'); });
-    else if (act === 'copyGroup') { const txt = `Olá, famílias da Safor! 👋\n\nOs resultados das avaliações físicas e da assiduidade de cada atleta já estão no ar, no MP Performance.\n\n1. Abra: ${famLink()}\n2. Crie seu acesso (nome, e-mail e senha)\n3. Informe o nome completo, a categoria e a data de nascimento do seu filho\n\nEu confiro e libero; o painel abre sozinho na mesma tela. Cada família vê só o próprio filho. O atleta também pode ter o acesso dele: é só escolher "O próprio atleta" no cadastro.\n\nPara ver um exemplo antes: ${famLink()}?demo=pai\n\nPara instalar como aplicativo:\n• iPhone: Safari › Compartilhar › Adicionar à Tela de Início\n• Android: Chrome › ⋮ › Instalar app\n\nDúvidas, me chamem. Marcio – preparação física`;
+    else if (act === 'copyGroup') { const txt = `Olá, famílias da Safor! 👋\n\nOs resultados das avaliações físicas e da assiduidade de cada atleta já estão no ar, no MP Performance.\n\n1. Abra: ${famLink()}\n2. Crie seu acesso (nome, e-mail e senha)\n3. Informe o seu WhatsApp (o mesmo deste grupo), o nome completo, a categoria e a data de nascimento do seu filho\n\nEu confirmo pelo WhatsApp e libero; o painel abre sozinho na mesma tela. Cada família vê só o próprio filho. O atleta também pode ter o acesso dele: é só escolher "O próprio atleta" no cadastro.\n\nPara ver um exemplo antes: ${famLink()}?demo=pai\n\nPara instalar como aplicativo:\n• iPhone: Safari › Compartilhar › Adicionar à Tela de Início\n• Android: Chrome › ⋮ › Instalar app\n\nDúvidas, me chamem. Marcio – preparação física`;
       try { await navigator.clipboard.writeText(txt); toast('Mensagem copiada. Cole no grupo.'); } catch (e) { prompt('Copie a mensagem:', txt); } }
     else if (act === 'reqEdit') { S.reqEdit = true; await reqView(S.reqExtra); S.reqEdit = false; }
     else if (act === 'reqBack') { reqStop(); S.reqExtra = false; await loadMe(); }
@@ -1278,7 +1298,7 @@ document.addEventListener('change', async e => {
     else if (el.id === 'impF' && el.files[0]) { const d = JSON.parse(await el.files[0].text()); if (!d || d.kind !== 'safor-import') throw { code: 'arquivo inválido' }; S.imp = d; rAdmin(); }
     else if (el.id === 'peD' && S.pe) { S.pe.date = el.value || today(); calcP(); }
     else if ((el.id === 'cA' || el.id === 'cB') && S.pAth) { S.cmp[S.pAth] = { ...S.cmp[S.pAth], [el.id === 'cA' ? 'A' : 'B']: el.value }; rPersonal(); }
-    else if (el.id === 'reqRel') { const l = $('#reqLgpd'); if (l) l.textContent = LGPD(el.value); }
+    else if (el.id === 'reqRel') { const l = $('#reqLgpd'); if (l) l.textContent = LGPD(el.value); const t = $('#reqTel'); if (t) t.textContent = reqTel(el.value); }
     else if (el.dataset.preq) { S.preqSel = S.preqSel || {}; S.preqSel[el.dataset.preq] = el.value; rAdmin(); }
     else if (el.dataset.xrow && S.xtra) { const r = S.xtra.rows[+el.dataset.xrow]; r.athId = el.value; r.score = 1; xtraDup(); rAdmin(); }
     else if (el.id === 'xtraF' && el.files[0]) { xtraLoad(JSON.parse(await el.files[0].text())); rAdmin(); }
