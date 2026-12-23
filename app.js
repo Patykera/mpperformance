@@ -1040,7 +1040,6 @@ function preqSinais(r, A) {
   else {
     const n1 = ntok(r.pname), n2 = ntok(A ? A.name : r.ath);
     if (n1[0] && n1[0] === n2[0]) o.push('Nome igual ao do atleta: pode ser o próprio atleta se passando por responsável.');
-    if (tel && us.some(u => u.role === 'atleta' && telNum(u.phone) === tel)) o.push('Mesmo WhatsApp informado pelo atleta: confira se é mesmo do responsável.');
   }
   if (!tel) o.push('Sem WhatsApp válido: não dá para confirmar quem é.');
   const pais = us.filter(u => u.role === 'pai'); if (pais.length) o.push(`Já tem acesso de responsável: ${pais.map(u => u.name + (u.rel ? ' (' + u.rel + ')' : '')).join(', ')}.`);
