@@ -4,7 +4,7 @@
 @font-face{font-family:"Saira Semi Condensed";font-weight:600;font-display:swap;src:url(fontes/saira-600.woff2) format("woff2")}
 @font-face{font-family:"Saira Semi Condensed";font-weight:700;font-display:swap;src:url(fontes/saira-700.woff2) format("woff2")}
 @font-face{font-family:"Saira Semi Condensed";font-weight:800;font-display:swap;src:url(fontes/saira-800.woff2) format("woff2")}
-body.safor{--bg:light-dark(#f3f5ef,#03150d);--card:light-dark(#fff,#08261a);--ink:light-dark(#14231b,#e9f2eb);--mut:light-dark(#4f6057,#a5baad);--line:light-dark(#d9e1d8,#1b4230);--sky:#0b7a3b;--skyd:light-dark(#0b7a3b,#8fd19f);--acc:light-dark(#0b7a3b,#23804a);--deep:#06301f;--green:light-dark(#0b7a3b,#5fc27f);--lime:#c4e86b;--warn:light-dark(#a8560a,#ffb469);--warnbg:light-dark(#fdeedd,#3b2610);--field:light-dark(#fff,#051c12);
+body.safor{--bg:light-dark(#f3f5ef,#03150d);--card:light-dark(#fff,#08261a);--ink:light-dark(#14231b,#e9f2eb);--mut:light-dark(#4f6057,#a5baad);--line:light-dark(#d9e1d8,#1b4230);--sky:light-dark(#0b7a3b,#c4e86b);--skyd:light-dark(#0b7a3b,#8fd19f);--acc:light-dark(#0b7a3b,#23804a);--deep:#06301f;--green:light-dark(#0b7a3b,#5fc27f);--lime:#c4e86b;--warn:light-dark(#a8560a,#ffb469);--warnbg:light-dark(#fdeedd,#3b2610);--field:light-dark(#fff,#051c12);
   --z0:light-dark(#e4eadb,#143223);--z1:light-dark(#cbdfb6,#1d4a30);--z2:light-dark(#9ecb8a,#2a6b41);--z3:light-dark(#55a86a,#3f9a5c);--z4:light-dark(#0b7a3b,#7fd68f);--disp:"Saira Semi Condensed",Inter,sans-serif}
 body.safor.mp{--bg:light-dark(#f4f7fa,#0b1726);--card:light-dark(#fff,#12223a);--ink:light-dark(#10223a,#e8eef6);--mut:light-dark(#55667b,#9fb0c6);--line:light-dark(#dde5ee,#24364f);--acc:#1b76a9;--deep:#10223a;--green:light-dark(#1b76a9,#6cc4ee);--lime:#8fd4f5}
 body.safor h1,body.safor h2,body.safor h3{font-family:var(--disp);font-weight:700;letter-spacing:-.005em}
@@ -15,7 +15,7 @@ body.safor .hd{flex-wrap:nowrap}body.safor .who{flex:none}body.safor .who .btn{b
 body.safor .role{display:none}body.safor .who button{background:rgba(255,255,255,.1);color:#fff}
 body.safor .auth{border-top:5px solid var(--green)}body.safor .auth h2{font-size:27px;line-height:1.12;margin-top:4px}
 body.safor .pri{background:var(--acc);border-color:var(--acc)}
-body.safor .toast{background:#06301f;color:#fff;bottom:calc(92px + env(safe-area-inset-bottom))}
+body.safor .toast{background:#06301f;color:#fff;left:16px;right:16px;transform:none;width:fit-content;margin-inline:auto;bottom:calc(92px + env(safe-area-inset-bottom))}
 body.safor main.fmain{display:block;padding:0 0 calc(96px + env(safe-area-inset-bottom));max-width:none}
 body.fst-on{overflow:hidden}
 
@@ -174,3 +174,48 @@ body.safor .auth input[type=checkbox]{flex:none;width:22px!important;height:22px
 @media(max-width:400px){.fwk div:nth-child(even) span{visibility:hidden}}
 .fdemo a{color:inherit;text-decoration:underline;margin-left:4px}.fstory h2:focus,.fstory blockquote:focus{outline:none}
 @media print{body.safor:not(.fprint) .fam,body.safor:not(.fprint) .fam *{visibility:visible}body.safor:not(.fprint) .hd,.ftabs,.fstory{display:none!important}}
+.fquem{list-style:none;margin:0 0 10px;padding:0}.fquem li{padding:10px 0;border-bottom:1px solid var(--line)}.fquem li:last-child{border:0}
+body.safor{--fld:light-dark(#6f8577,#5f8a72)}
+body.safor input,body.safor select,body.safor textarea,.frate i{border-color:var(--fld)}
+body.safor ::placeholder{color:var(--mut);opacity:1}
+body.safor .auth :is(p,b){overflow-wrap:anywhere}body.safor .auth p{text-wrap:pretty}
+.preq span{overflow-wrap:anywhere}
+.btn{text-decoration:none}
+body.safor .who button{min-height:44px}
+.auth .actions>*{flex:1 1 100%}
+.fam .fdet>summary{padding:0;min-height:44px}.fam .fdet>:not(summary){margin-top:12px}
+.fsig[data-n="3"] span{min-height:2.5em}
+.ffoot{text-wrap:balance}
+.ftabs{grid-template-columns:repeat(4,minmax(0,1fr))}.ftabs span{max-width:100%;overflow-wrap:anywhere}
+.fnotas>div{grid-template-columns:minmax(118px,auto) minmax(90px,1fr)}
+.fwk span{font-size:11px;letter-spacing:-.02em;justify-self:center;white-space:nowrap}
+body:not(.safor) .pri{color:#10223a}
+
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.auth h2:focus,.fdone:focus,.fam h1:focus{outline:none}
+.fkey{align-items:center}
+body.safor .hd{--sky:#c4e86b}
+.fgw{display:flex;flex-wrap:wrap}.fgw>div{flex:1 1 9em}
+.toast{width:max-content}
+body.safor .auth input[type=checkbox]{margin:2px 0 0!important}
+#acessoCard h3+.actions{margin-bottom:12px}
+#famSheet .fsec{border-radius:0}
+.fform .ck{display:flex;gap:10px;align-items:flex-start;font-weight:600}.fform .ck input{width:24px;height:24px;min-height:0;margin:0;flex:none}
+/* Sem light-dark(): iPhone antes do iOS 17.5, Chrome antes do 123, Samsung Internet antes do 27. Colar no fim do familia.css. */
+.fchk.al{background:#8f1d14;color:#fff;border-color:#8f1d14}.fchk.al *{color:#fff}
+@supports not (color:light-dark(#000,#fff)){
+:root{--bg:#f4f7fa;--card:#fff;--ink:#10223a;--mut:#5a6b80;--line:#dde5ee;--skyd:#2b8fc7;--g:#e3f5e8;--gi:#17643a;--r:#fde6e4;--ri:#a3261c;--y:#fff4d6;--yi:#7a5a00;--field:#fff}
+body.safor{--sky:#0b7a3b;--fld:#6f8577;--bg:#f3f5ef;--card:#fff;--ink:#14231b;--mut:#4f6057;--line:#d9e1d8;--skyd:#0b7a3b;--acc:#0b7a3b;--green:#0b7a3b;--warn:#a8560a;--warnbg:#fdeedd;--field:#fff;--z0:#e4eadb;--z1:#cbdfb6;--z2:#9ecb8a;--z3:#55a86a;--z4:#0b7a3b}
+body.safor.mp{--bg:#f4f7fa;--card:#fff;--ink:#10223a;--mut:#55667b;--line:#dde5ee;--green:#1b76a9}
+.fpill{color:#0f2b18}
+.fpill.z3{color:#06200f}
+.fpill.z4{color:#fff}
+.fpill.warn{color:var(--warn)}
+@media(prefers-color-scheme:dark){
+:root{--bg:#0b1726;--card:#12223a;--ink:#e8eef6;--mut:#9fb0c6;--line:#24364f;--skyd:#4fb3e8;--g:#143a24;--gi:#8fe0ae;--r:#4a1d1b;--ri:#ffaaa2;--y:#3d3214;--yi:#f3d27a;--field:#0e1c30}
+body.safor{--sky:#c4e86b;--fld:#5f8a72;--bg:#03150d;--card:#08261a;--ink:#e9f2eb;--mut:#a5baad;--line:#1b4230;--skyd:#8fd19f;--acc:#23804a;--green:#5fc27f;--warn:#ffb469;--warnbg:#3b2610;--field:#051c12;--z0:#143223;--z1:#1d4a30;--z2:#2a6b41;--z3:#3f9a5c;--z4:#7fd68f}
+body.safor.mp{--bg:#0b1726;--card:#12223a;--ink:#e8eef6;--mut:#9fb0c6;--line:#24364f;--green:#6cc4ee}
+.fpill{color:#eaf5ec}
+.fpill.z3,.fpill.z4{color:#04170c}
+.fpill.warn{color:var(--warn)}
+}}

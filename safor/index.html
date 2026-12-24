@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <base href="../">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.sheetjs.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com https://cdn.sheetjs.com; frame-src https://mp-performance-5adce.firebaseapp.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://cdn.sheetjs.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com https://cdn.sheetjs.com; frame-src https://mp-performance-5adce.firebaseapp.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#06301f">
@@ -75,6 +75,8 @@ td input.w{width:110px;text-align:left}
 .row b{font:600 16px Outfit,sans-serif}.row span{font-size:14px;color:var(--mut)}
 .code{font:700 22px/1 ui-monospace,Menlo,monospace;letter-spacing:2px;background:var(--y);color:var(--yi);padding:8px 12px;border-radius:10px}
 .auth{max-width:440px;margin:6vh auto;padding:0 14px}
+.gbtn{background:#fff;color:#1f1f1f;border-color:#747775;gap:10px;width:100%}.ou{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:14px;margin:14px 0}.ou:before,.ou:after{content:'';flex:1;border-top:1px solid var(--line)}.semg{margin-top:14px}.semg summary{display:flex;align-items:center;justify-content:center;gap:8px;list-style:none;text-decoration:underline;text-underline-offset:3px}.semg summary::-webkit-details-marker{display:none}.semg summary:after{content:'▾';text-decoration:none}.semg[open] summary:after{content:'▴'}.semg form{margin-top:4px}.lk{background:none;border:0;padding:8px 4px;min-height:44px;text-decoration:underline;color:inherit;font-weight:600}summary{cursor:pointer;padding:12px 0;font-weight:600;min-height:44px}
+.auth .muted{margin-bottom:14px}
 .note{max-width:1100px;margin:12px auto 0;padding:10px 14px;border-radius:10px;background:var(--y);color:var(--yi);font-size:14px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-size:15px;z-index:30;max-width:90vw}
 .dirty{background:var(--y)!important}
@@ -203,7 +205,7 @@ details.card>summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-i
 .preq label{display:block;font-size:13px;color:var(--mut);max-width:420px}
 @media print{body *{visibility:hidden}#boletim,#boletim *{visibility:visible}#boletim{position:absolute;left:0;top:0;width:100%;box-shadow:none;border:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}#boletim .card,#boletim .hero,#boletim .tcard{break-inside:avoid}.noprint{display:none}}
 </style>
-<link rel="stylesheet" href="familia.css?v=20261223d">
+<link rel="stylesheet" href="familia.css?v=20261224b">
 </head>
 <body class="safor">
 <header class="hd">
@@ -217,7 +219,9 @@ details.card>summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-i
 <div id="note" class="note" hidden></div>
 <main id="view"><section class="card empty">Carregando…</section></main>
 <div id="mod" class="mod" hidden></div>
-<div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261223f"></script>
+<div id="toast" class="toast" aria-hidden="true" hidden></div>
+<div id="voz" class="vh" role="status"></div>
+<script src="carga.js"></script>
+<script type="module" src="app.js?v=20261224b"></script>
 </body>
 </html>
